@@ -27,6 +27,7 @@ const WEAPONS = {
 };
 const WKEYS = Object.keys(WEAPONS);                       // slot order
 const AMMO_CAP = { light: 150, heavy: 120, shell: 32 };
+const PLAYER_MEDS = 3;                                    // medkits the player can carry
 const AMMO_PACK = { light: 30, heavy: 20, shell: 8 };     // one ammo pickup
 const GREN_CAP = 3, GREN_FUSE = 1.5, GREN_R = 6.5, GREN_DMG = 100;
 // Bot skill levels. react = seconds before a new target is shot at; acc scales spread (lower is better);
@@ -1047,7 +1048,7 @@ function kill(t, src) {
 const keys = {};
 let stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
 let look = { id: null, px: 0, py: 0 };
-let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false, crouchReq = false, pickReq = false;
+let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false, crouchReq = false, pickReq = false, healReq = false;
 let mouseFire = false, touchFire = false, dragLook = false;
 let crossT = 0, hurtA = 0, toastT = 0, stepT = 0;
 let hitMarkT = 0, hitMarkHead = false, hitMarkKill = false, dirAng = 0, dirT = 0;
@@ -1111,6 +1112,7 @@ function updatePlayer(dt) {
   if (swapReq) { cycleWeapon(P, 1); swapReq = false; }
   if (grenReq) { throwGrenade(P); grenReq = false; }
   if (pickReq) { pickReq = false; grabNearest(P); }
+  if (healReq) { healReq = false; useMed(P); }
   if (scopeReq) { toggleScope(P); scopeReq = false; }
   const wantFire = mouseFire || touchFire;
   const w = WEAPONS[P.wpn];
@@ -1145,14 +1147,36 @@ function assistDir(P, dir) {
 }
 // E: pick up the nearest item within reach (walking over items also picks them up).
 function grabNearest(P) {
+  const best = nearestGrab(P);
+  if (best) pickup(P, best);
+  else toast('Nothing to pick up here', 0.9);
+}
+// The nearest loot within reach that the player can take now (drives the PICK UP button).
+function nearestGrab(P) {
+  if (!P.alive) return null;
   let best = null, bd = 2.2;
   for (const it of loots) {
-    if (it.taken || !wantsLoot(P, it)) continue;
+    if (it.taken || !grabbable(P, it)) continue;
     const d = Math.hypot(it.x - P.x, it.z - P.z);
     if (d < bd) { bd = d; best = it; }
   }
-  if (best) pickup(P, best);
-  else toast('Nothing to pick up here', 0.9);
+  return best;
+}
+
+// Guns the player has not picked up are never taken by walking over them: the PICK UP button (or E) takes them.
+function grabbable(e, it) {
+  if (WEAPONS[it.type] && e.isPlayer && !e.w[it.type].owned) return true;
+  return wantsLoot(e, it);
+}
+// H or HEAL: use one carried medkit (+45 health, up to 100).
+function useMed(e) {
+  if (!e.alive) return;
+  if (e.meds <= 0) { toast('No medkit left', 0.9); return; }
+  if (e.hp >= 100) { toast('Health is full', 0.9); return; }
+  e.meds--;
+  e.hp = Math.min(100, e.hp + 45);
+  toast('Healed', 0.9);
+  playFile('ok', 0.5);
 }
 
 // ---------- bots
@@ -1364,8 +1388,7 @@ function pickup(e, it) {
     e.gren = Math.min(GREN_CAP, e.gren + 1);
     msg = 'Grenade';
   } else if (it.type === 'medkit') {
-    if (e.isPlayer) e.hp = Math.min(100, e.hp + 45);
-    else e.meds = Math.min(2, e.meds + 1);        // bots carry up to two medkits
+    e.meds = Math.min(e.isPlayer ? PLAYER_MEDS : 2, e.meds + 1);   // the player and bots carry medkits to use later
     msg = 'Medkit';
   } else {
     e.armour = Math.min(100, e.armour + 50);
@@ -1378,8 +1401,9 @@ function pickup(e, it) {
 }
 // Bots leave grenades alone for now. The player only takes one when there is room.
 function wantsLoot(e, it) {
+  if (WEAPONS[it.type] && e.isPlayer && !e.w[it.type].owned) return false;   // the player picks up new guns with PICK UP or E
   if (it.type === 'grenade') return e.isPlayer && e.gren < GREN_CAP;
-  if (it.type === 'medkit' && !e.isPlayer) return e.meds < 2;
+  if (it.type === 'medkit') return e.meds < (e.isPlayer ? PLAYER_MEDS : 2);
   return true;
 }
 function pickups() {
@@ -1533,6 +1557,45 @@ function setText(id, v) {
   const el = $(id);
   if (el.textContent !== String(v)) el.textContent = v;
 }
+// Simple flat icon for each gun, drawn in the weapon slot (50 x 26 box).
+const WICON = {
+  pistol: '<rect x="4" y="6" width="28" height="7" rx="2"/><rect x="21" y="13" width="6" height="10" rx="1"/>',
+  smg: '<rect x="2" y="8" width="34" height="6" rx="2"/><rect x="14" y="14" width="5" height="10"/><rect x="34" y="9" width="12" height="4"/>',
+  rifle: '<rect x="2" y="9" width="40" height="5" rx="2"/><rect x="10" y="14" width="5" height="9"/><rect x="36" y="7" width="12" height="3"/>',
+  shotgun: '<rect x="2" y="8" width="44" height="4" rx="2"/><rect x="2" y="12.5" width="44" height="4" rx="2"/><rect x="14" y="16" width="6" height="8"/>',
+  sniper: '<rect x="2" y="10" width="46" height="4" rx="2"/><rect x="18" y="5" width="14" height="5" rx="2"/><rect x="18" y="14" width="5" height="8"/>',
+};
+let wslots = [];
+function buildWeaponBar() {
+  const bar = $('wbar');
+  bar.innerHTML = WKEYS.map((k, i) =>
+    `<button class="wslot" data-k="${k}"><span class="sn">${i + 1}</span><span class="am"></span>` +
+    `<svg class="ic" viewBox="0 0 50 26">${WICON[k]}</svg><span class="nm">${WEAPONS[k].name}</span></button>`).join('');
+  wslots = [...bar.querySelectorAll('.wslot')];
+  wslots.forEach((b) => b.addEventListener('click', () => {
+    if (state !== 'playing') return;
+    const P = entities[0], k = b.dataset.k;
+    if (!P.alive) return;
+    if (!P.w[k].owned) { toast('Not picked up yet. Find a ' + WEAPONS[k].name + ' and press PICK UP', 1.6); return; }
+    switchTo(P, k);
+  }));
+}
+function updateWeaponBar(P) {
+  WKEYS.forEach((k, i) => {
+    const el = wslots[i];
+    if (!el) return;
+    const owned = P.w[k].owned;
+    el.classList.toggle('on', owned && k === P.wpn);
+    el.classList.toggle('empty', !owned);
+    const am = owned ? `${P.w[k].mag}/${P.ammo[WEAPONS[k].ammo]}` : 'Empty';
+    const amEl = el.querySelector('.am');
+    if (amEl.textContent !== am) amEl.textContent = am;
+  });
+}
+function itemLabel(it) {
+  if (WEAPONS[it.type]) return WEAPONS[it.type].name;
+  return { ammo: 'Ammo', grenade: 'Grenade', medkit: 'Medkit' }[it.type] || 'Armour';
+}
 function updateHud(dt) {
   $('keys').style.display = state === 'playing' && !touchUI ? 'block' : 'none';
   if (state === 'playing' || state === 'paused' || state === 'ended') {
@@ -1544,11 +1607,18 @@ function updateHud(dt) {
     $('hpbar').style.width = clamp(P.hp, 0, 100) + '%';
     setText('hpnum', Math.max(0, Math.round(P.hp)));
     $('armbar').style.width = clamp(P.armour, 0, 100) + '%';
-    const st = P.w[P.wpn], w = WEAPONS[P.wpn];
-    setText('ammo', P.reloadT > 0 ? 'Reloading' : `${st.mag} / ${P.ammo[w.ammo]}`);
-    setText('wname', w.name);
-    setText('slots', WKEYS.map((k, i) => (P.w[k].owned ? (k === P.wpn ? `[${i + 1}]` : `${i + 1}`) : '-')).join(' '));
+    const w = WEAPONS[P.wpn];
+    updateWeaponBar(P);
     setText('grencnt', 'Grenades ' + P.gren);
+    setText('grb', P.gren);
+    setText('healn', P.meds);
+    setText('healb', P.meds);
+    $('reload').classList.toggle('busy', P.reloadT > 0);
+    if (P.reloadT > 0) $('rc').style.strokeDashoffset = String(100 * P.reloadT / w.reload);
+    const near = nearestGrab(P);
+    const pb = $('pickbtn');
+    pb.classList.toggle('hidden', !near);
+    if (near) setText('pickbtn', 'PICK UP: ' + itemLabel(near));
     setText('diffp', 'Bots: ' + DIFF[diff].name);
     setText('stance', P.crouch ? 'Crouched' : '');
     hitMarkT = Math.max(0, hitMarkT - dt);
@@ -1638,6 +1708,7 @@ function bindInput() {
       if (ev.code === 'KeyF') scopeReq = true;
       if (ev.code === 'KeyC') crouchReq = true;
       if (ev.code === 'KeyE') pickReq = true;
+      if (ev.code === 'KeyH') healReq = true;
     }
     if (ev.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   });
@@ -1714,12 +1785,13 @@ function bindInput() {
   holdBtn('fire', () => { touchFire = true; }, () => { touchFire = false; });
   holdBtn('jump', () => { jumpReq = true; });
   holdBtn('reload', () => { reloadReq = true; });
-  holdBtn('swap', () => { swapReq = true; });
+  holdBtn('heal', () => { healReq = true; });
   holdBtn('gren', () => { grenReq = true; });
   holdBtn('scope', () => { scopeReq = true; });
   holdBtn('crouch', () => { crouchReq = true; });
 
   const click = () => playFile('click', 0.4);
+  $('pickbtn').addEventListener('click', () => { click(); if (state === 'playing') grabNearest(entities[0]); });
   $('play').addEventListener('click', () => { click(); startWithCountdown(); });
   $('again').addEventListener('click', () => { click(); startWithCountdown(); });
   $('lobbybtn').addEventListener('click', () => { click(); backToLobby(); });
@@ -1925,7 +1997,8 @@ async function boot() {
   setupLineup();
   bindInput();
   applyQuality();
-  if (touchUI) $('touch').style.display = 'none';
+  if (touchUI) { $('touch').style.display = 'none'; document.body.classList.add('touch'); }
+  buildWeaponBar();
   state = 'menu';
   $('loading').classList.add('hidden');
   $('menu').classList.remove('hidden');
@@ -1962,7 +2035,7 @@ window.__arena = {
       matchT,
       zoneR: zoneR(matchT),
       outsideZone: Math.hypot(P.x, P.z) > zoneR(matchT),
-      player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.ammo[WEAPONS[P.wpn].ammo], ammo: { ...P.ammo }, owned: WKEYS.filter((k) => P.w[k].owned), grenades: P.gren, grenadesInFlight: grenades.length, scoped: P.scoped, fov: Math.round(camera.fov * 10) / 10, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), gunShown: WKEYS.filter((k) => P.gunRoot.userData.models[k].visible), recoil: Math.round(recoilOff * 1000) / 1000 },
+      player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.ammo[WEAPONS[P.wpn].ammo], ammo: { ...P.ammo }, owned: WKEYS.filter((k) => P.w[k].owned), grenades: P.gren, meds: P.meds, grenadesInFlight: grenades.length, scoped: P.scoped, fov: Math.round(camera.fov * 10) / 10, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), gunShown: WKEYS.filter((k) => P.gunRoot.userData.models[k].visible), recoil: Math.round(recoilOff * 1000) / 1000 },
       bots: { alive: bots.filter((e) => e.alive).length, moving: bots.filter((e) => e.alive && e.spd > 0.4).length, shooting: bots.filter((e) => e.alive && e.shootT > 0).length, anims: [...new Set(bots.filter((e) => e.alive).map((e) => e.curName))] },
       dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits, marks: dbg.marks, heals: dbg.heals, covers: dbg.covers, flanks: dbg.flanks },
       names: bots.map((e) => e.name),
@@ -1989,12 +2062,13 @@ window.__arena = {
   setMatchT: (t) => { matchT = t; },
   moveLootToPlayer: (type) => {
     const P = entities[0];
-    const it = loots.find((l) => !l.taken && (!type || l.type === type));
+    const it = loots.find((l) => !l.taken && (type ? l.type === type : !WEAPONS[l.type]));
     if (!it) return -1;
     it.x = P.x; it.z = P.z; it.obj.position.x = P.x; it.obj.position.z = P.z;
     return loots.indexOf(it);
   },
   give: (k) => { const P = entities[0]; if (!P.w[k]) return false; P.w[k] = { mag: WEAPONS[k].mag, owned: true }; P.ammo[WEAPONS[k].ammo] = Math.max(P.ammo[WEAPONS[k].ammo], 40); return true; },
+  unown: (k) => { const P = entities[0]; if (P.w[k]) P.w[k] = { mag: 0, owned: false }; if (P.wpn === k) switchTo(P, 'pistol'); },
   firstAliveBot: () => { const b = entities.findIndex((e, i) => i > 0 && e.alive); return b; },
   lootTaken: (i) => !!(loots[i] && loots[i].taken),
   killBot: (i) => kill(entities[i], entities[0]),

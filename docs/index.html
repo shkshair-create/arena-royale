@@ -24,11 +24,12 @@
   #loadtxt{font-size:13px;opacity:.85;margin:0}
   .credit{font-size:11px;opacity:.6;margin-top:12px}
   #hud{position:fixed;inset:0;pointer-events:none;z-index:5}
-  .tl{position:absolute;left:12px;top:10px;font-size:14px;font-weight:700;text-shadow:0 2px 3px rgba(0,0,0,.6);line-height:1.5}
-  .pill{display:inline-block;background:rgba(0,0,0,.45);padding:3px 9px;border-radius:999px;margin-right:4px}
+  .tl{position:absolute;right:10px;top:10px;text-align:right;font-size:14px;font-weight:700;text-shadow:0 2px 3px rgba(0,0,0,.6);line-height:1.5}
+  .pill{display:inline-block;background:rgba(0,0,0,.45);padding:3px 9px;border-radius:999px;margin-left:4px}
+  #zonet{position:absolute;left:50%;top:10px;transform:translateX(-50%);font-size:16px;font-weight:800;background:rgba(0,0,0,.45);padding:3px 12px;border-radius:999px;text-shadow:0 2px 3px rgba(0,0,0,.6);white-space:nowrap}
   #zonet.warn{color:#ff6b6b}
-  #mini{position:absolute;right:10px;top:10px;width:150px;height:150px;border-radius:12px;background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.5)}
-  #feed{position:absolute;right:10px;top:170px;text-align:right;font-size:13px;font-weight:600;text-shadow:0 2px 3px rgba(0,0,0,.7)}
+  #mini{position:absolute;left:10px;top:10px;width:150px;height:150px;border-radius:12px;background:rgba(0,0,0,.35);border:2px solid rgba(255,255,255,.5)}
+  #feed{position:absolute;right:10px;top:74px;text-align:right;font-size:13px;font-weight:600;text-shadow:0 2px 3px rgba(0,0,0,.7)}
   #feed div{margin-bottom:4px;transition:opacity .6s}
   .bl{position:absolute;left:12px;bottom:12px;width:210px}
   .lab{font-size:12px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.7);margin:0 0 3px}
@@ -36,11 +37,17 @@
   .meter i{display:block;height:100%;width:100%}
   #hpbar{background:#5fd35f}
   #armbar{background:#4aa3ff}
-  .br{position:absolute;right:14px;bottom:14px;text-align:right;font-weight:800;text-shadow:0 2px 3px rgba(0,0,0,.7)}
-  #ammo{font-size:28px}
-  #wname{font-size:14px;opacity:.9}
-  #slots{font-size:13px;opacity:.9;letter-spacing:1px}
-  #grencnt{font-size:12px;opacity:.85}
+  #wbar{position:absolute;right:14px;bottom:40px;display:flex;gap:6px}
+  .wslot{pointer-events:auto;position:relative;width:96px;height:64px;border:0;border-radius:10px;padding:0;background:rgba(0,0,0,.55);color:#fff;font:inherit;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);cursor:pointer;touch-action:manipulation}
+  .wslot.on{background:rgba(255,160,30,.9);box-shadow:inset 0 0 0 2px #fff;color:#1a1200}
+  .wslot.empty{opacity:.42;filter:grayscale(1)}
+  .wslot .sn{position:absolute;left:6px;top:4px;font-size:11px}
+  .wslot .am{position:absolute;right:6px;top:4px;font-size:11px}
+  .wslot .ic{width:50px;height:26px;fill:currentColor}
+  .wslot .nm{font-size:11px;line-height:1}
+  #grencnt{position:absolute;right:14px;bottom:110px;font-size:12px;font-weight:800;text-shadow:0 2px 3px rgba(0,0,0,.7)}
+  .pickbtn{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);pointer-events:auto;border:0;border-radius:999px;background:#ffc53d;color:#1a1200;font:inherit;font-weight:900;font-size:16px;padding:12px 22px;box-shadow:0 4px 0 #b07d00;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+  .pickbtn.hidden{display:none}
   #scopeov{position:fixed;inset:0;pointer-events:none;z-index:4;display:none;background:radial-gradient(circle,rgba(0,0,0,0) 36vmin,rgba(0,0,0,.97) calc(36vmin + 2px))}
   #scopeov.on{display:block}
   #scopeov::before,#scopeov::after{content:"";position:absolute;background:rgba(0,0,0,.9)}
@@ -52,16 +59,57 @@
   #cross::after{top:12px;left:0;height:2px;width:26px}
   #cross.hit::before,#cross.hit::after{background:#ff4d4d}
   #hurt{position:fixed;inset:0;background:radial-gradient(circle,rgba(255,0,0,0) 45%,rgba(230,20,20,.85) 100%);opacity:0;pointer-events:none;z-index:4}
-  #toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-weight:800;font-size:18px;text-shadow:0 2px 4px rgba(0,0,0,.7);opacity:0;transition:opacity .3s;white-space:nowrap}
+  #toast{position:absolute;left:50%;top:46px;transform:translateX(-50%);font-weight:800;font-size:18px;text-shadow:0 2px 4px rgba(0,0,0,.7);opacity:0;transition:opacity .3s;white-space:nowrap}
   #touch{position:fixed;inset:0;pointer-events:none;z-index:6;display:none}
-  .tbtn{position:absolute;pointer-events:auto;border:0;border-radius:50%;background:rgba(255,255,255,.22);color:#fff;font-weight:800;font-size:15px;box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;touch-action:none}
-  #fire{right:22px;bottom:26px;width:104px;height:104px;background:rgba(255,80,40,.45);font-size:18px}
-  #jump{right:150px;bottom:44px;width:72px;height:72px}
-  #reload{right:150px;bottom:126px;width:60px;height:60px;font-size:12px}
-  #swap{right:92px;bottom:140px;width:56px;height:56px;font-size:12px}
-  #gren{right:22px;bottom:146px;width:56px;height:56px;font-size:11px}
-  #scope{right:22px;bottom:212px;width:56px;height:56px;font-size:11px;display:none}
-  @media (pointer:coarse){.br{bottom:282px;right:14px}}
+  .tbtn{position:absolute;pointer-events:auto;border:0;border-radius:50%;background:rgba(255,255,255,.22);color:#fff;font:inherit;font-weight:800;font-size:11px;line-height:1.1;text-align:center;box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none}
+  .tbtn b{font-size:15px;display:block}
+  /* touch layout (phone portrait first; the landscape rules below move things for short screens) */
+  .touch .tl{right:10px;left:auto;top:44px;text-align:right}
+  .touch .tl > div:first-child{display:flex;flex-direction:column;align-items:flex-end}
+  .touch #diffp{display:none}
+  .touch #mini{width:104px;height:104px;left:8px;top:8px}
+  .touch #feed{top:100px}
+  .touch #zonet{font-size:14px;padding:2px 10px}
+  .touch #toast{top:76px;font-size:16px;max-width:190px;white-space:normal;text-align:center}
+  .touch .bl{left:10px;top:130px;bottom:auto;width:180px}
+  .touch #grencnt{display:none}
+  .touch #wbar{right:8px;bottom:24px;flex-direction:column;gap:6px}
+  .touch .wslot{width:56px;height:56px}
+  .touch .wslot .nm,.touch .wslot .sn{display:none}
+  .touch .wslot .ic{width:34px;height:17px}
+  .touch .wslot .am{top:auto;bottom:3px;right:0;left:0;text-align:center;font-size:10px}
+  .touch .pickbtn{bottom:344px;font-size:15px;padding:10px 18px}
+  #fire{right:70px;bottom:24px;width:104px;height:104px;background:rgba(255,80,40,.45);font-size:18px}
+  .touch .tbtn{position:absolute}
+  #jump{right:136px;bottom:140px;width:64px;height:64px}
+  #reload{right:178px;bottom:24px;width:60px;height:60px}
+  #gren{right:70px;bottom:140px;width:56px;height:56px;font-size:9px}
+  #crouch{right:136px;bottom:216px;width:56px;height:56px;font-size:10px}
+  #scope{right:70px;bottom:216px;width:56px;height:56px;font-size:10px;display:none}
+  #heal{left:14px;bottom:236px;width:56px;height:56px;font-size:10px;background:rgba(80,200,90,.4)}
+  #reload .ring{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);transform:rotate(-90deg);display:none;pointer-events:none}
+  #reload.busy .ring{display:block}
+  #reload .ring circle{fill:none;stroke:#ffc53d;stroke-width:4;stroke-dasharray:100 100;stroke-dashoffset:0}
+  @media (max-height:500px){
+    .touch .tl{left:122px;right:auto;top:10px;text-align:left}
+    .touch .tl > div:first-child{flex-direction:row;gap:6px;align-items:center}
+    .touch #feed{top:8px;right:10px}
+    .touch #toast{top:46px;max-width:none;white-space:nowrap}
+    .touch .bl{top:122px;width:170px}
+    .touch #wbar{right:auto;left:50%;transform:translateX(-50%);bottom:10px;flex-direction:row;gap:6px}
+    .touch .wslot{width:64px;height:50px}
+    .touch .wslot .ic{width:34px;height:16px}
+    .touch .wslot .am{top:3px;bottom:auto;font-size:10px}
+    .touch .pickbtn{bottom:80px}
+    #fire{right:22px;bottom:20px}
+    #reload{right:140px;bottom:20px}
+    #jump{right:22px;bottom:136px}
+    #gren{right:96px;bottom:136px}
+    #crouch{right:96px;bottom:200px}
+    #scope{right:22px;bottom:210px}
+    #heal{left:150px;bottom:12px}
+    #stick{bottom:12px;width:120px;height:120px}
+  }
   #stick{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:96px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.16);box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);pointer-events:none}
   #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.6);box-shadow:0 2px 6px rgba(0,0,0,.35)}
   #keys{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:none;white-space:nowrap;font-size:12px;font-weight:700;background:rgba(0,0,0,.45);padding:5px 12px;border-radius:999px;color:#fff}
@@ -105,16 +153,16 @@
   #hitm.kill::before,#hitm.kill::after{background:#ff4d4d}
   #dirind{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0}
   #dirind i{position:absolute;left:-15px;top:-150px;width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:28px solid #ff4d4d;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
-  #crouch{right:92px;bottom:202px;width:56px;height:56px;font-size:11px}
+
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="hud" class="hidden">
+  <div id="zonet">Zone</div>
   <div class="tl">
     <div><span class="pill" id="alive">20 alive</span><span class="pill" id="kills">Kills 0</span></div>
-    <div id="zonet">Zone</div>
     <div id="diffp"></div>
     <div id="stance"></div>
   </div>
@@ -125,8 +173,11 @@
     <div class="meter"><i id="hpbar"></i></div>
     <p class="lab">ARMOUR</p>
     <div class="meter"><i id="armbar" style="background:#4aa3ff"></i></div>
+    <p class="lab">HEAL <span id="healn">0</span></p>
   </div>
-  <div class="br"><div id="ammo">12 / 36</div><div id="wname">Pistol</div><div id="slots">[1] 2 3 4 5</div><div id="grencnt">Grenades 1</div></div>
+  <div id="wbar"></div>
+  <div id="grencnt">Grenades 1</div>
+  <button class="pickbtn hidden" id="pickbtn">PICK UP</button>
   <div id="cross"></div>
   <div id="hitm"></div>
   <div id="dirind"><i></i></div>
@@ -135,14 +186,14 @@
 </div>
 <div id="hurt"></div>
 <div id="drop" class="hidden"></div>
-<div id="keys"><b>WASD</b> move &nbsp; <b>Mouse</b> look &nbsp; <b>Click</b> fire &nbsp; <b>Space</b> jump &nbsp; <b>C</b> crouch &nbsp; <b>R</b> reload &nbsp; <b>E</b> pick up &nbsp; <b>1-5</b> guns &nbsp; <b>G</b> grenade</div>
+<div id="keys"><b>WASD</b> move &nbsp; <b>Mouse</b> look &nbsp; <b>Click</b> fire &nbsp; <b>Space</b> jump &nbsp; <b>C</b> crouch &nbsp; <b>R</b> reload &nbsp; <b>E</b> pick up &nbsp; <b>1-5</b> guns &nbsp; <b>G</b> grenade &nbsp; <b>H</b> heal</div>
 
 <div id="touch">
   <button class="tbtn" id="fire">FIRE</button>
   <button class="tbtn" id="jump">JUMP</button>
-  <button class="tbtn" id="reload">RELOAD</button>
-  <button class="tbtn" id="swap">SWAP</button>
-  <button class="tbtn" id="gren">GRENADE</button>
+  <button class="tbtn" id="reload"><svg class="ring" viewBox="0 0 100 100" pathLength="100"><circle id="rc" cx="50" cy="50" r="48" pathLength="100"/></svg>RELOAD</button>
+  <button class="tbtn" id="heal">HEAL<b id="healb">0</b></button>
+  <button class="tbtn" id="gren">GRENADE<b id="grb">1</b></button>
   <button class="tbtn" id="scope">SCOPE</button>
   <button class="tbtn" id="crouch">CROUCH</button>
   <div id="stick"><div id="knob"></div></div>

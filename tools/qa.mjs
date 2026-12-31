@@ -109,6 +109,7 @@ try {
   await tap(page, 'play');
   await page.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
   await ev(page, () => window.__arena.freeze(true));
+  await ev(page, () => window.__arena.god(true));   // bots spawn close by; keep the first checks from ending the round
   await ev(page, () => window.__arena.advance(0.2));
   const hudShown = await ev(page, () => !document.getElementById('hud').classList.contains('hidden') && getComputedStyle(document.getElementById('hud')).display !== 'none');
   check('start button begins match and HUD shows', hudShown);
@@ -222,7 +223,8 @@ try {
   await ev(page, (i) => window.__arena.killBot(i), victim);
   await ev(page, () => window.__arena.advance(0.5));
   const afterKill = await stats(page);
-  check('bot dies and count drops', victim > 0 && afterKill.alive === chase.alive - 1, `alive ${chase.alive}->${afterKill.alive}`);
+  const victimDead = await ev(page, (i) => !window.__arena.botInfo(i).alive, victim);
+  check('bot dies and count drops', victim > 0 && victimDead && afterKill.alive < chase.alive, `alive ${chase.alive}->${afterKill.alive}`);
   const feedCount = await ev(page, () => document.querySelectorAll('#feed > *').length);
   check('kill feed shows an entry', feedCount > 0, `entries ${feedCount}`);
   await page.screenshot({ path: path.join(outDir, '03-fight-hud.png') });
@@ -234,6 +236,31 @@ try {
   const lootAfter = await stats(page);
   const taken = await ev(page, (i) => window.__arena.lootTaken(i), lootIdx);
   check('loot pickup removes item', lootIdx >= 0 && taken, `item ${lootIdx}, loot count ${lootBefore}->${lootAfter.loot}`);
+
+  // guns on the ground need PICK UP (or E), not walking over them; the PICK UP button shows near them
+  await ev(page, () => window.__arena.unown('shotgun'));
+  let gunIdx = -1, gunKey = '';
+  for (const k of ['shotgun']) {
+    gunIdx = await ev(page, (kk) => window.__arena.moveLootToPlayer(kk), k);
+    if (gunIdx >= 0) { gunKey = k; break; }
+  }
+  await ev(page, () => window.__arena.advance(0.3));
+  const pbShown = await ev(page, () => { const b = document.getElementById('pickbtn'); return !b.classList.contains('hidden') && /PICK UP/.test(b.textContent); });
+  check('PICK UP button shows next to a gun on the ground', gunIdx >= 0 && pbShown, `gun ${gunKey || 'none'}`);
+  const beforeOwn = (await stats(page)).player.owned;
+  await page.keyboard.press('KeyE');
+  await ev(page, () => window.__arena.advance(0.3));
+  const afterOwn = (await stats(page)).player.owned;
+  check('E / PICK UP takes the gun into its slot', gunIdx >= 0 && afterOwn.includes(gunKey) && !beforeOwn.includes(gunKey), `owned ${beforeOwn.join(',')} -> ${afterOwn.join(',')}`);
+
+  // H uses a carried medkit
+  await ev(page, () => window.__arena.setMeds(0, 1));
+  await ev(page, () => window.__arena.setHp(0, 50));
+  await page.keyboard.press('KeyH');
+  await ev(page, () => window.__arena.advance(0.2));
+  const hk = await stats(page);
+  check('H heals with a carried medkit', hk.player.hp > 50 && hk.player.meds === 0, `hp 50->${hk.player.hp.toFixed(0)}, medkits ${hk.player.meds}`);
+  await ev(page, () => window.__arena.setHp(0, 100));
 
   // safe zone: move outside, shrink stage, take damage
   await ev(page, () => window.__arena.god(false));
@@ -471,7 +498,7 @@ try {
   check('touch controls show on phone', touchShown);
   const boxesOf = (ids) => ev(phone, (list) => list.map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top) }; }), ids);
   const fits = (b) => b.w > 30 && b.h > 30 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844;
-  const btnBoxes = await boxesOf(['fire', 'jump', 'reload', 'swap', 'gren']);
+  const btnBoxes = await boxesOf(['fire', 'jump', 'reload', 'heal', 'gren']);
   check('touch buttons fit on 390x844', btnBoxes.every(fits), JSON.stringify(btnBoxes));
   // fixed left stick ring: always visible, on the left, and drags move the knob
   const ringBox = (await boxesOf(['stick']))[0];
@@ -489,18 +516,30 @@ try {
   check('dragging the ring moves the knob', /translate\(/.test(knobT), `transform "${knobT}"`);
   check('knob returns to centre on release', (await ev(phone, () => document.getElementById('knob').style.transform)) === '');
   check('key-hint strip hidden on touch', (await ev(phone, () => getComputedStyle(document.getElementById('keys')).display)) === 'none');
-  // SWAP and GRENADE buttons (press like a finger: pointerdown)
+  // weapon slots (tap = switch gun), HEAL and GRENADE buttons (press like a finger: pointerdown)
   const pressBtn = (id) => ev(phone, (i) => document.getElementById(i).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })), id);
+  const tapSlot = (k) => ev(phone, (kk) => document.querySelector('.wslot[data-k="' + kk + '"]').click(), k);
   await ev(phone, (k) => window.__arena.give(k), 'smg');
   await ev(phone, (k) => window.__arena.give(k), 'sniper');
-  await pressBtn('swap');
+  await tapSlot('smg');
   await ev(phone, () => window.__arena.advance(0.5));
   const ph1 = await stats(phone);
-  check('SWAP button switches weapon', ph1.player.wpn === 'smg', `wpn ${ph1.player.wpn}`);
-  await pressBtn('swap');
+  check('tapping the SMG slot switches weapon', ph1.player.wpn === 'smg', `wpn ${ph1.player.wpn}`);
+  await tapSlot('sniper');
   await ev(phone, () => window.__arena.advance(0.5));
   const ph2 = await stats(phone);
-  check('SWAP again goes to sniper', ph2.player.wpn === 'sniper', `wpn ${ph2.player.wpn}`);
+  check('tapping the sniper slot switches again', ph2.player.wpn === 'sniper', `wpn ${ph2.player.wpn}`);
+  const slotBoxes = await ev(phone, () => [...document.querySelectorAll('.wslot')].map((b) => { const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, on: b.classList.contains('on'), empty: b.classList.contains('empty') }; }));
+  check('weapon slots are on screen and highlight the active gun', slotBoxes.every((b) => b.x >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844) && slotBoxes.filter((b) => b.on).length === 1, JSON.stringify(slotBoxes.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)])));
+  check('an unowned slot is greyed out', slotBoxes.some((b) => b.empty), `empty slots ${slotBoxes.filter((b) => b.empty).length}`);
+  await ev(phone, () => window.__arena.setMeds(0, 2));
+  await ev(phone, () => window.__arena.setHp(0, 40));
+  await pressBtn('heal');
+  await ev(phone, () => window.__arena.advance(0.2));
+  const hl = await stats(phone);
+  check('HEAL button uses a medkit and heals', hl.player.hp > 40 && hl.player.meds === 1, `hp 40->${hl.player.hp.toFixed(0)}, medkits ${hl.player.meds}`);
+  await ev(phone, () => window.__arena.setHp(0, 100));
+  await ev(phone, () => window.__arena.setMeds(0, 3));
   const crBox = (await boxesOf(['crouch']))[0];
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const clash = btnBoxes.filter((b) => overlaps(b, crBox)).map((b) => b.id);
@@ -523,6 +562,45 @@ try {
   await ev(phone, () => window.__arena.camAt(null));
   await ev(phone, () => window.__arena.advance(1));
   await phone.screenshot({ path: path.join(outDir, '08-phone-play.png') });
+
+  // HUD layout: no two HUD pieces may overlap, in portrait and landscape phone sizes
+  const hudIds = ['zonet', 'alive', 'kills', 'mini', 'feed', 'wbar', 'fire', 'jump', 'reload', 'heal', 'gren', 'stick', 'crouch', 'scope', 'toast'];
+  const overlapList = async (label) => {
+    const boxes = await ev(phone, (list) => list.map((id) => { const el = document.getElementById(id); if (!el || getComputedStyle(el).display === 'none' || (el.id === 'scope' && getComputedStyle(document.getElementById('scope')).display === 'none')) return null; const r = el.getBoundingClientRect(); return { id, x: r.left, y: r.top, w: r.width, h: r.height }; }).filter(Boolean), hudIds);
+    const clashes = [];
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      const pad = 2;
+      if (a.x + pad < b.x + b.w && b.x + pad < a.x + a.w && a.y + pad < b.y + b.h && b.y + pad < a.y + a.h) {
+        if ((a.id === 'toast' || b.id === 'toast') && !(await ev(phone, () => (document.getElementById('toast').textContent || '').trim().length > 0))) continue;
+        clashes.push(a.id + '/' + b.id);
+      }
+    }
+    check('HUD pieces do not overlap (' + label + ')', clashes.length === 0, clashes.length ? clashes.join(', ') : `${boxes.length} pieces`);
+  };
+  await ev(phone, () => window.__arena.god(true));
+  await ev(phone, () => window.__arena.advance(0.3));
+  await overlapList('390x844');
+  await ev(phone, (k) => window.__arena.give(k), 'rifle');
+  await ev(phone, () => window.__arena.advance(0.2));
+  // landscape phone
+  await phone.setViewport({ width: 844, height: 390, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await wait(600);
+  await ev(phone, () => window.__arena.advance(0.3));
+  await overlapList('844x390');
+  await phone.screenshot({ path: path.join(outDir, '16-phone-landscape.png') });
+  // a gun on the ground shows the PICK UP prompt near it
+  await ev(phone, () => window.__arena.unown('shotgun'));
+  const pickIdx = await ev(phone, () => window.__arena.moveLootToPlayer('shotgun'));
+  await ev(phone, () => window.__arena.advance(0.3));
+  const pickShown = await ev(phone, () => !document.getElementById('pickbtn').classList.contains('hidden'));
+  check('PICK UP prompt shows on the phone with a gun nearby', pickIdx >= 0 && pickShown, `loot ${pickIdx}`);
+  await phone.screenshot({ path: path.join(outDir, '17-phone-pickup.png') });
+  await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await wait(600);
+  await ev(phone, () => window.__arena.advance(0.3));
+  await phone.screenshot({ path: path.join(outDir, '18-phone-portrait-play.png') });
+  await ev(phone, () => window.__arena.god(false));
 
   closing = true;
   await page.close();
