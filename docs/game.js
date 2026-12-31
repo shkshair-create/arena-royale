@@ -29,6 +29,29 @@ const WKEYS = Object.keys(WEAPONS);                       // slot order
 const AMMO_CAP = { light: 150, heavy: 120, shell: 32 };
 const AMMO_PACK = { light: 30, heavy: 20, shell: 8 };     // one ammo pickup
 const GREN_CAP = 3, GREN_FUSE = 1.5, GREN_R = 6.5, GREN_DMG = 100;
+// Bot skill levels. react = seconds before a new target is shot at; acc scales spread (lower is better);
+// sight = how far a bot can see; cover = health under which it hides; flank = chance it comes from the side;
+// memT = seconds it keeps searching where it last saw an enemy; heal = health under which it uses a medkit.
+const DIFF = {
+  easy: { name: 'Easy', skill: 0.2, react: [0.9, 1.5], acc: 1.7, sight: 30, cover: 25, flank: 0.1, memT: 0, heal: 40 },
+  normal: { name: 'Normal', skill: 0.5, react: [0.45, 0.9], acc: 1.25, sight: 42, cover: 40, flank: 0.35, memT: 2, heal: 50 },
+  hard: { name: 'Hard', skill: 0.85, react: [0.2, 0.4], acc: 0.85, sight: 56, cover: 55, flank: 0.75, memT: 3, heal: 60 },
+};
+const BOT_NAMES = ['Ace', 'Blaze', 'Crow', 'Dash', 'Echo', 'Frost', 'Ghost', 'Hawk', 'Ivy', 'Jet', 'Kite', 'Lynx', 'Mako', 'Nova', 'Onyx', 'Pike', 'Quill', 'Rook', 'Sable'];
+const WTIER = { pistol: 1, smg: 2, shotgun: 3, sniper: 3, rifle: 4 };   // bots only swap up to a higher tier
+// Skins are colour multipliers on the same soldier model. Index 0 is the plain model.
+const SKINS = [
+  { name: 'Natural', hex: 0xffffff }, { name: 'Orange', hex: 0xff9a3c }, { name: 'Blue', hex: 0x3a9bff }, { name: 'Green', hex: 0x7bd34e },
+  { name: 'Purple', hex: 0xb06cff }, { name: 'Red', hex: 0xff5a6b }, { name: 'Teal', hex: 0x2ec4b6 }, { name: 'Gold', hex: 0xf2c14e },
+];
+let diff = DIFF[localStorage.getItem('arena-diff')] ? localStorage.getItem('arena-diff') : 'normal';
+let playerSkin = +(localStorage.getItem('arena-skin') || 0);
+if (!(playerSkin >= 0 && playerSkin < SKINS.length)) playerSkin = 0;
+let bestScore = +(localStorage.getItem('arena-best') || 0) || 0;
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 const TINTS = [0xff9a3c, 0x3a9bff, 0x7bd34e, 0xb06cff, 0xff5a6b, 0x2ec4b6, 0xf2c14e, 0x8d99ae, 0xff7ab6, 0x4c6ef5,
   0xa0522d, 0x5e8c31, 0x9b59b6, 0x1abc9c, 0xe67e22, 0x34495e, 0xc0392b, 0x16a085, 0xd35400, 0x2980b9];
 
@@ -69,7 +92,7 @@ scene.add(world);
 let quality = localStorage.getItem('arena-gfx') || (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
 const coarse = matchMedia('(pointer: coarse)').matches;
 const touchUI = coarse || navigator.maxTouchPoints > 0;
-const dbg = { shots: 0, playerShots: 0, hits: 0, god: false, frozen: false, cam: null };
+const dbg = { shots: 0, playerShots: 0, hits: 0, marks: 0, heals: 0, covers: 0, flanks: 0, god: false, frozen: false, cam: null };
 
 function applyQuality() {
   const low = quality === 'low';
@@ -553,18 +576,23 @@ function resetWeapons(e) {
   e.wpn = 'pistol';
   e.swapT = 0; e.kick = 0; e.scoped = false;
 }
+// Skin = colour multiplier on the model's own colour (white keeps the plain model).
+function setSkin(e, hex) {
+  const c = new THREE.Color(hex);
+  for (const m of e.mats) m.color.copy(m.userData.base).multiply(c);
+  e.skinHex = hex;
+}
 function makeEntity(i) {
   const isP = i === 0;
   const rig = SkeletonUtils.clone(gltfs.hero.scene);
   rig.scale.setScalar(heroScale);
-  const tint = new THREE.Color(isP ? 0xffffff : TINTS[i % TINTS.length]);
   const mats = [];
   rig.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.frustumCulled = false;
       const m = o.material.clone();
-      m.color = o.material.color.clone().multiply(tint);
+      m.userData.base = o.material.color.clone();   // the model's own colour, before any skin
       o.material = m;
       mats.push(m);
     }
@@ -584,9 +612,12 @@ function makeEntity(i) {
     fireCd: 0, reloadT: 0, shootT: 0, trig: false,
     think: 0, engage: null, reactT: 0, cover: null, goal: null, goalItem: null, goalAge: 0,
     strafe: 1, spd: 0, menuAnim: null, rank: 0, lastX: 0, lastZ: 0, stuckT: 0,
+    skill: 0.5, acc: 1, sight: 40, seen: false, seenT: -99, lastSeen: null, meds: 0, healT: 0,
+    flankOn: false, flankGoal: null, flankT: 0, crouch: false, crouchT: 0, skinHex: 0xffffff,
   };
   if (isP) e.aim = camAim;
   resetWeapons(e);
+  setSkin(e, isP ? SKINS[playerSkin].hex : SKINS[1 + ((i - 1) % 7)].hex);
   return e;
 }
 function resetEntity(e) {
@@ -595,12 +626,29 @@ function resetEntity(e) {
   e.engage = null; e.reactT = 0; e.cover = null; e.goal = null; e.goalItem = null; e.goalAge = 0;
   e.think = Math.random() * 0.3; e.menuAnim = null; e.spd = 0;
   e.lastX = e.x; e.lastZ = e.z; e.stuckT = 0;
+  e.seen = false; e.seenT = -99; e.meds = 0; e.healT = 0;
+  e.flankOn = false; e.flankGoal = null; e.flankT = 0;
+  e.crouch = false; e.crouchT = 0;
   resetWeapons(e);
   playAnim(e, 'Idle', 0.1);
 }
+// New match: fresh bot names, skills and skins, and a random drop point for everyone.
 function spawnAll() {
   const pts = [];
+  const D = DIFF[diff];
+  const names = shuffle(BOT_NAMES.slice());
+  const skins = shuffle(SKINS.map((_, k) => k).filter((k) => k !== 0 && k !== playerSkin));
   for (const e of entities) {
+    if (e.isPlayer) {
+      e.name = 'You'; e.skill = 1; e.acc = 1; e.sight = 0;
+      setSkin(e, SKINS[playerSkin].hex);
+    } else {
+      e.name = names[(e.id - 1) % names.length];
+      e.skill = clamp(D.skill + (Math.random() * 2 - 1) * 0.15, 0, 1);
+      e.acc = D.acc * (0.9 + 0.2 * Math.random());
+      e.sight = D.sight * (0.85 + 0.3 * e.skill);
+      setSkin(e, SKINS[skins[(e.id - 1) % skins.length]].hex);
+    }
     let x = 0, z = 0, tries = 0;
     do {
       const p = randPointIn(MAP_R - 16);
@@ -756,7 +804,7 @@ function traceShot(shooter, o, d, range) {
   let bestT = range, ent = null;
   for (const t of entities) {
     if (!t.alive || t === shooter) continue;
-    const tt = rayCyl(o.x, o.y, o.z, d.x, d.y, d.z, t.x, t.z, 0.42, 0, 1.9);
+    const tt = rayCyl(o.x, o.y, o.z, d.x, d.y, d.z, t.x, t.z, 0.42, 0, t.crouch ? 1.3 : 1.9);
     if (tt < bestT) { bestT = tt; ent = t; }
   }
   const ot = obstT(o.x, o.y, o.z, d.x, d.y, d.z, bestT);
@@ -822,6 +870,7 @@ function tryFire(e, origin, dir, spread) {
       dbg.hits++;
       hitAny = true; headAny = headAny || hs;
       applyDamage(tr.ent, hs ? w.dmg * 2 : w.dmg, e);
+      if (e.isPlayer) { hitMarkT = 0.22; hitMarkHead = hs; hitMarkKill = !tr.ent.alive; dbg.marks++; }
     } else if (tr.t < w.range) {
       const sp = new THREE.Mesh(SPH, sparkMat);
       sp.position.copy(endP);
@@ -926,6 +975,15 @@ function clearGrenades() {
   for (const g of grenades) scene.remove(g.obj);
   grenades.length = 0;
 }
+// Points the red arrow at whoever hit the player, measured from where the camera looks.
+function showDir(src) {
+  const P = entities[0];
+  const dx = src.x - P.x, dz = src.z - P.z;
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+  const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+  dirAng = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) * 180 / Math.PI;
+  dirT = 1.2;
+}
 function applyDamage(t, dmg, src) {
   if (!t.alive) return;
   if (t.isPlayer && dbg.god) return;
@@ -937,9 +995,11 @@ function applyDamage(t, dmg, src) {
   }
   t.hp -= rem;
   t.hitFlash = 0.25;
+  if (t.healT > 0) { t.healT = 0; t.meds++; }     // a bot shot while patching up loses the medkit use
   if (t.isPlayer) {
     hurtA = Math.min(1, hurtA + 0.6);
     tone(180, 60, 0.25, 'sawtooth', 0.14);
+    if (src && src !== t) showDir(src);
   }
   if (t.hp <= 0) kill(t, src);
 }
@@ -980,9 +1040,10 @@ function kill(t, src) {
 const keys = {};
 let stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
 let look = { id: null, px: 0, py: 0 };
-let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false;
+let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false, crouchReq = false;
 let mouseFire = false, touchFire = false, dragLook = false;
 let crossT = 0, hurtA = 0, toastT = 0, stepT = 0;
+let hitMarkT = 0, hitMarkHead = false, hitMarkKill = false, dirAng = 0, dirT = 0;
 let state = 'loading';
 let matchT = 0;
 let feed = [];
@@ -993,7 +1054,7 @@ function camUpdate() {
   const cp = Math.cos(pit), sp = Math.sin(pit);
   camAim.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
   const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
-  const pivot = new THREE.Vector3(P.x, P.y + 1.5, P.z);
+  const pivot = new THREE.Vector3(P.x, P.y + 1.5 - 0.55 * P.crouchT, P.z);
   const eyeWant = pivot.clone().addScaledVector(camAim, -3.4).addScaledVector(right, 0.6);
   const back = eyeWant.clone().sub(pivot);
   const L = back.length();
@@ -1013,8 +1074,10 @@ function updatePlayer(dt) {
   const sy = Math.sin(camYaw), cy = Math.cos(camYaw);
   const mx = -sy * iz + cy * ix, mz = -cy * iz - sy * ix;
   const moving = il > 0.05;
+  if (crouchReq) { P.crouch = !P.crouch; crouchReq = false; toast(P.crouch ? 'Crouched' : 'Standing up', 0.6); }
+  P.crouchT += ((P.crouch ? 1 : 0) - P.crouchT) * (1 - Math.exp(-12 * dt));
   if (moving) {
-    const sp = 6.2 * Math.min(1, il);
+    const sp = 6.2 * Math.min(1, il) * (P.crouch ? 0.5 : 1);
     P.x += mx * sp * dt;
     P.z += mz * sp * dt;
     P.face = lerpAng(P.face, Math.atan2(-mx, -mz), 1 - Math.exp(-10 * dt));
@@ -1028,7 +1091,7 @@ function updatePlayer(dt) {
     stepT = 0;
   }
   P.spd = moving ? 6.2 * Math.min(1, il) : 0;
-  if (jumpReq && P.y <= 0.001) P.vy = 7.2;
+  if (jumpReq && P.y <= 0.001 && !P.crouch) P.vy = 7.2;
   jumpReq = false;
   if (P.y > 0 || P.vy > 0) {
     P.vy -= 22 * dt;
@@ -1074,38 +1137,68 @@ function findCover(e, en) {
   }
   return best;
 }
+// A spot about 12 m out to one side of the target, so the bot can shoot from the flank.
+function flankSpot(e, tgt) {
+  const dx = e.x - tgt.x, dz = e.z - tgt.z, dl = Math.hypot(dx, dz) || 1;
+  const ux = dx / dl, uz = dz / dl;
+  const side = Math.random() < 0.5 ? -1 : 1;
+  for (const s of [side, -side]) {
+    const x = tgt.x - uz * s * 12 + ux * 4, z = tgt.z + ux * s * 12 + uz * 4;
+    if (isClear(x, z, 0.8) && los(x, z, tgt.x, tgt.z)) return { x, z };
+  }
+  return null;
+}
 function pickLootGoal(e) {
   let best = null, bs = 55;
   const need = e.hp < 60 ? 'medkit' : e.armour < 30 ? 'armour' : null;
   for (const it of loots) {
     if (it.taken) continue;
     if (it.type === 'grenade') continue;          // bots do not throw grenades yet
+    if (it.type === 'medkit' && e.meds >= 2) continue;
     let s = Math.hypot(it.x - e.x, it.z - e.z);
     if (need && it.type === need) s *= 0.5;
-    if (WEAPONS[it.type]) s *= e.w[it.type].owned ? 3 : 0.7;
-    else if (it.type === 'ammo') s *= e.ammo[it.kind] < AMMO_CAP[it.kind] / 3 ? 0.6 : 1.5;
+    if (WEAPONS[it.type]) {
+      if (e.w[it.type].owned) s *= 2.5;                         // already owned: no pull
+      else s *= WTIER[it.type] > WTIER[e.wpn] ? 0.5 : 1.6;     // a better gun is a strong pull
+    } else if (it.type === 'ammo') {
+      s *= e.ammo[it.kind] < AMMO_CAP[it.kind] / 3 ? 0.6 : 1.5;
+    }
     if (s < bs) { bs = s; best = it; }
   }
   if (best) { e.goal = { x: best.x, z: best.z }; e.goalItem = best; e.goalAge = 0; return true; }
   return false;
 }
 function botThink(e) {
-  let best = null, bd = 45;
+  const D = DIFF[diff];
+  let best = null, bd = e.sight;
   for (const o of entities) {
     if (o === e || !o.alive) continue;
     const d = Math.hypot(o.x - e.x, o.z - e.z);
     if (d < bd && canSeeEnt(e, o)) { best = o; bd = d; }
   }
+  if (best) { e.seen = true; e.seenT = matchT; e.lastSeen = { x: best.x, z: best.z }; }
   if (best !== e.engage) {
     e.engage = best;
-    e.reactT = best ? rand(0.45, 0.9) : 0;
-    e.strafe = Math.random() < 0.5 ? -1 : 1;
+    if (best) {
+      e.reactT = rand(D.react[0], D.react[1]);
+      e.strafe = Math.random() < 0.5 ? -1 : 1;
+      e.flankOn = bd > 14 && (e.flankForce || Math.random() < D.flank);
+      e.flankGoal = null; e.flankT = 0;
+      if (e.flankOn) dbg.flanks++;
+    } else {
+      e.flankOn = false; e.flankGoal = null;
+    }
   }
-  e.cover = best && e.hp < 35 ? findCover(e, best) : null;
+  const hadCover = !!e.cover;
+  e.cover = best && e.hp < D.cover ? findCover(e, best) : null;
+  if (e.cover && !hadCover) dbg.covers++;
   e.goalAge += 0.27;
   if (!best) {
     const r = zoneR(matchT);
-    if (Math.hypot(e.x, e.z) > r - 1) {
+    const memo = e.seen && matchT - e.seenT < D.memT && Math.hypot(e.lastSeen.x - e.x, e.lastSeen.z - e.z) > 2;
+    if (memo) {
+      e.goal = e.lastSeen; e.goalItem = null; e.goalAge = 0;     // search where the enemy was last seen
+    } else if (Math.hypot(e.x, e.z) > r - 1) {
       const p = randPointIn(Math.max(10, r * 0.6));
       e.goal = p; e.goalItem = null; e.goalAge = 0;
     } else if (!e.goal || e.goalAge > 10 || Math.hypot(e.goal.x - e.x, e.goal.z - e.z) < 1.2 || (e.goalItem && e.goalItem.taken)) {
@@ -1127,7 +1220,7 @@ function botThink(e) {
     const want = pickWeaponFor(e, bd);
     const cur = WEAPONS[e.wpn];
     const empty = e.w[e.wpn].mag <= 0 && e.ammo[cur.ammo] <= 0;
-    if (want !== e.wpn && (empty || matchT - (e.lastSwitchT || 0) > 2)) switchTo(e, want);
+    if (want !== e.wpn && (empty || matchT - (e.lastSwitchT || 0) > 2)) { switchTo(e, want); e.lastSwitchT = matchT; }
   }
 }
 function pickWeaponFor(e, d) {
@@ -1142,17 +1235,36 @@ function pickWeaponFor(e, d) {
   return e.wpn;
 }
 function botUpdate(e, dt) {
+  const D = DIFF[diff];
+  if (e.healT > 0) {                        // standing still with a medkit in hand
+    e.healT -= dt; e.spd = 0;
+    if (e.healT <= 0) { e.healT = 0; e.hp = Math.min(100, e.hp + 45); dbg.heals++; }
+    return;
+  }
   e.think -= dt;
   if (e.think <= 0) { e.think = rand(0.22, 0.35); botThink(e); }
   if (e.engage) e.reactT = Math.max(0, e.reactT - dt);
   const tgt = e.engage && e.engage.alive ? e.engage : null;
+  const td = tgt ? Math.hypot(tgt.x - e.x, tgt.z - e.z) : 0;
+  if ((!tgt || td > 25) && e.meds > 0 && e.hp < D.heal) {   // hurt and nobody close: patch up
+    e.healT = 1.6; e.meds--; e.spd = 0;
+    return;
+  }
   let gx = null, gz = null, spd = 5;
   if (tgt) {
-    const dx = tgt.x - e.x, dz = tgt.z - e.z, d = Math.hypot(dx, dz) || 0.01;
-    if (e.cover) { gx = e.cover.x; gz = e.cover.z; spd = 5.6; }
-    else if (d > 26) { gx = tgt.x; gz = tgt.z; spd = 5.4; }
-    else if (d < 11) { gx = e.x - (dx / d) * 6; gz = e.z - (dz / d) * 6; spd = 4.4; }
-    else { gx = e.x + (-dz / d) * e.strafe * 4; gz = e.z + (dx / d) * e.strafe * 4; spd = 3.4; }
+    const dx = tgt.x - e.x, dz = tgt.z - e.z, d = td || 0.01;
+    if (e.flankOn && !e.cover) {
+      if (!e.flankGoal) e.flankGoal = flankSpot(e, tgt);
+      e.flankT += dt;
+      if (!e.flankGoal || e.flankT > 9 || Math.hypot(e.flankGoal.x - e.x, e.flankGoal.z - e.z) < 1.5) e.flankOn = false;
+      else { gx = e.flankGoal.x; gz = e.flankGoal.z; spd = 5.2; }
+    }
+    if (gx === null) {
+      if (e.cover) { gx = e.cover.x; gz = e.cover.z; spd = 5.6; }
+      else if (d > 26) { gx = tgt.x; gz = tgt.z; spd = 5.4; }
+      else if (d < 11) { gx = e.x - (dx / d) * 6; gz = e.z - (dz / d) * 6; spd = 4.4; }
+      else { const sa = 4 * (0.5 + 0.5 * e.skill); gx = e.x + (-dz / d) * e.strafe * sa; gz = e.z + (dx / d) * e.strafe * sa; spd = 3.4; }
+    }
     e.face = lerpAng(e.face, Math.atan2(-dx, -dz), 1 - Math.exp(-8 * dt));
   } else if (e.goal) {
     gx = e.goal.x; gz = e.goal.z; spd = 5.2;
@@ -1183,7 +1295,7 @@ function botUpdate(e, dt) {
       const origin = new THREE.Vector3(e.x, 1.4, e.z).addScaledVector(e.aim, 0.4);
       const dist = Math.hypot(tgt.x - e.x, tgt.z - e.z);
       const toT = new THREE.Vector3(tgt.x - origin.x, 1.1 - origin.y, tgt.z - origin.z).normalize();
-      const spread = WEAPONS[e.wpn].spread + 0.02 + dist * 0.0035;
+      const spread = (WEAPONS[e.wpn].spread + 0.02 + dist * 0.0035) * e.acc;
       tryFire(e, origin, toT, spread);
     }
   } else {
@@ -1201,7 +1313,7 @@ function pickup(e, it) {
     if (!st.owned) {
       st.owned = true; st.mag = w.mag;
       msg = w.name;
-      switchTo(e, it.type);            // grab a new gun straight away
+      if (e.isPlayer || WTIER[it.type] > WTIER[e.wpn]) switchTo(e, it.type);   // grab a new gun straight away; bots only swap up to a better one
     } else {
       e.ammo[w.ammo] = Math.min(AMMO_CAP[w.ammo], e.ammo[w.ammo] + AMMO_PACK[w.ammo]);
       msg = w.name + ' ammo';
@@ -1213,7 +1325,8 @@ function pickup(e, it) {
     e.gren = Math.min(GREN_CAP, e.gren + 1);
     msg = 'Grenade';
   } else if (it.type === 'medkit') {
-    e.hp = Math.min(100, e.hp + 45);
+    if (e.isPlayer) e.hp = Math.min(100, e.hp + 45);
+    else e.meds = Math.min(2, e.meds + 1);        // bots carry up to two medkits
     msg = 'Medkit';
   } else {
     e.armour = Math.min(100, e.armour + 50);
@@ -1227,6 +1340,7 @@ function pickup(e, it) {
 // Bots leave grenades alone for now. The player only takes one when there is room.
 function wantsLoot(e, it) {
   if (it.type === 'grenade') return e.isPlayer && e.gren < GREN_CAP;
+  if (it.type === 'medkit' && !e.isPlayer) return e.meds < 2;
   return true;
 }
 function pickups() {
@@ -1280,6 +1394,7 @@ function startMatch() {
   clearGrenades();
   recoilOff = 0; mouseFire = false; touchFire = false;
   matchT = 0; crossT = 0; hurtA = 0; toastT = 0; feed = []; renderFeed();
+  hitMarkT = 0; dirT = 0; crouchReq = false;
   state = 'playing';
   $('menu').classList.add('hidden');
   $('end').classList.add('hidden');
@@ -1296,15 +1411,26 @@ function endMatch(kind, rank) {
   clearGrenades();
   if (document.pointerLockElement) document.exitPointerLock();
   const P = entities[0];
+  const placeTxt = kind === 'win' ? 'Place #1 of ' + (BOTS + 1) : kind === 'lose' ? 'Place #' + rank + ' of ' + (BOTS + 1) : 'Still alive at time up';
+  const score = P.kills * 100 + Math.floor(matchT) + (kind === 'win' ? 300 : 0);
+  const isBest = score > bestScore;
+  if (isBest) { bestScore = score; localStorage.setItem('arena-best', String(score)); }
   let title, sub;
-  if (kind === 'win') { title = 'WINNER WINNER'; sub = `Last one standing. Kills: ${P.kills}`; }
-  else if (kind === 'lose') { title = 'ELIMINATED'; sub = `You finished #${rank} of ${BOTS + 1}. Kills: ${P.kills}`; }
-  else { title = "TIME'S UP"; sub = `${aliveCount()} still alive when the clock ran out. Kills: ${P.kills}`; }
+  if (kind === 'win') { title = 'WINNER WINNER'; sub = 'Last one standing.'; }
+  else if (kind === 'lose') { title = 'ELIMINATED'; sub = `You finished #${rank} of ${BOTS + 1}.`; }
+  else { title = "TIME'S UP"; sub = `${aliveCount()} still alive when the clock ran out.`; }
   $('endtitle').textContent = title;
   $('endsub').textContent = sub;
+  $('endsum').textContent = `Kills ${P.kills}   Survived ${fmtTime(matchT)}   ${placeTxt}`;
+  $('endscore').textContent = `Score ${score}   Best ${bestScore}` + (isBest ? '  (new best!)' : '');
+  $('bestmenu').textContent = 'Best score: ' + bestScore;
   $('end').classList.remove('hidden');
   $('hud').classList.add('hidden');
   $('touch').style.display = 'none';
+}
+function fmtTime(s) {
+  const t = Math.floor(s), m = Math.floor(t / 60), r = t % 60;
+  return m + ':' + (r < 10 ? '0' : '') + r;
 }
 function pause() {
   if (state !== 'playing') return;
@@ -1332,6 +1458,7 @@ function animateEntity(e, dt) {
   if (e.alive) {
     let name;
     if (e.menuAnim) name = e.menuAnim;
+    else if (e.healT > 0 || (e.crouch && e.spd < 0.4)) name = 'Crouch';
     else if (e.shootT > 0) name = 'Shoot';
     else if (e.airborne) name = 'Jump';
     else name = e.spd > 5.4 ? 'Run' : e.spd > 0.4 ? 'Walk' : 'Idle';
@@ -1379,6 +1506,16 @@ function updateHud(dt) {
     setText('wname', w.name);
     setText('slots', WKEYS.map((k, i) => (P.w[k].owned ? (k === P.wpn ? `[${i + 1}]` : `${i + 1}`) : '-')).join(' '));
     setText('grencnt', 'Grenades ' + P.gren);
+    setText('diffp', 'Bots: ' + DIFF[diff].name);
+    setText('stance', P.crouch ? 'Crouched' : '');
+    hitMarkT = Math.max(0, hitMarkT - dt);
+    const hm = $('hitm');
+    const hmc = hitMarkT > 0 ? (hitMarkKill ? 'on kill' : hitMarkHead ? 'on head' : 'on') : '';
+    if (hm.className !== hmc) hm.className = hmc;
+    dirT = Math.max(0, dirT - dt);
+    const dEl = $('dirind');
+    dEl.style.transform = 'rotate(' + dirAng.toFixed(1) + 'deg)';
+    dEl.style.opacity = String(Math.min(1, dirT / 0.4));
     const sb = w.scope ? 'flex' : 'none';
     if ($('scope').style.display !== sb) $('scope').style.display = sb;
     updateScope(dt);
@@ -1455,6 +1592,7 @@ function bindInput() {
       if (d) switchTo(entities[0], WKEYS[+d[1] - 1]);
       if (ev.code === 'KeyG') grenReq = true;
       if (ev.code === 'KeyF') scopeReq = true;
+      if (ev.code === 'KeyC') crouchReq = true;
     }
     if (ev.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   });
@@ -1535,6 +1673,7 @@ function bindInput() {
   holdBtn('swap', () => { swapReq = true; });
   holdBtn('gren', () => { grenReq = true; });
   holdBtn('scope', () => { scopeReq = true; });
+  holdBtn('crouch', () => { crouchReq = true; });
 
   const click = () => playFile('click', 0.4);
   $('play').addEventListener('click', () => { click(); initAudio(); startMatch(); });
@@ -1546,6 +1685,36 @@ function bindInput() {
     localStorage.setItem('arena-gfx', quality);
     applyQuality();
   });
+  // skin swatches and difficulty buttons on the start screen
+  SKINS.forEach((s, k) => {
+    const b = document.createElement('button');
+    b.className = 'sw';
+    b.style.background = '#' + s.hex.toString(16).padStart(6, '0');
+    b.title = s.name;
+    b.setAttribute('aria-label', 'Skin: ' + s.name);
+    b.addEventListener('click', () => {
+      click();
+      playerSkin = k;
+      localStorage.setItem('arena-skin', String(k));
+      setSkin(entities[0], s.hex);
+      refreshPicks();
+    });
+    $('skins').appendChild(b);
+  });
+  for (const b of $('diffs').querySelectorAll('button')) {
+    b.addEventListener('click', () => {
+      click();
+      diff = b.dataset.d;
+      localStorage.setItem('arena-diff', diff);
+      refreshPicks();
+    });
+  }
+  refreshPicks();
+  $('bestmenu').textContent = 'Best score: ' + bestScore;
+}
+function refreshPicks() {
+  [...$('skins').children].forEach((b, k) => b.classList.toggle('on', k === playerSkin));
+  for (const b of $('diffs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.d === diff);
 }
 
 // ---------- boot and loop
@@ -1630,13 +1799,24 @@ window.__arena = {
       outsideZone: Math.hypot(P.x, P.z) > zoneR(matchT),
       player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.ammo[WEAPONS[P.wpn].ammo], ammo: { ...P.ammo }, owned: WKEYS.filter((k) => P.w[k].owned), grenades: P.gren, grenadesInFlight: grenades.length, scoped: P.scoped, fov: Math.round(camera.fov * 10) / 10, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), gunShown: WKEYS.filter((k) => P.gunRoot.userData.models[k].visible), recoil: Math.round(recoilOff * 1000) / 1000 },
       bots: { alive: bots.filter((e) => e.alive).length, moving: bots.filter((e) => e.alive && e.spd > 0.4).length, shooting: bots.filter((e) => e.alive && e.shootT > 0).length, anims: [...new Set(bots.filter((e) => e.alive).map((e) => e.curName))] },
-      dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits },
+      dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits, marks: dbg.marks, heals: dbg.heals, covers: dbg.covers, flanks: dbg.flanks },
+      names: bots.map((e) => e.name),
+      botSkins: bots.map((e) => e.skinHex),
+      skills: bots.map((e) => Math.round(e.skill * 100) / 100),
+      diff, bestScore, skin: entities[0].skinHex, skinIndex: playerSkin,
+      crouch: { on: !!P.crouch, t: Math.round(P.crouchT * 100) / 100, hitH: P.crouch ? 1.3 : 1.9 },
+      hitMark: { t: hitMarkT, head: hitMarkHead, kill: hitMarkKill },
+      dir: { angle: Math.round(dirAng), t: dirT },
+      meds: bots.map((e) => e.meds),
+      healing: bots.filter((e) => e.healT > 0).length,
+      flanking: bots.filter((e) => e.flankOn).length,
       state,
     };
   },
   setCamera: (yaw, pitch) => { camYaw = yaw; camPitch = pitch; },
   placePlayer: (x, z) => { entities[0].x = x; entities[0].z = z; },
   placeEntity: (i, x, z) => { entities[i].x = x; entities[i].z = z; },
+  botInfo: (i) => { const e = entities[i]; return { alive: e.alive, x: +e.x.toFixed(1), z: +e.z.toFixed(1), engage: e.engage ? entities.indexOf(e.engage) : -1, flankOn: !!e.flankOn, think: +e.think.toFixed(2), spd: +e.spd.toFixed(2), flankGoal: !!e.flankGoal, cover: !!e.cover, sight: e.sight }; },
   shoot: (on) => { mouseFire = !!on; },
   advance: (sec) => dbgStep(sec),
   freeze: (on) => { dbg.frozen = !!on; },
@@ -1656,6 +1836,32 @@ window.__arena = {
   hurt: (i, dmg) => applyDamage(entities[i], dmg, entities[0]),
   camAt: (pos, at) => { dbg.cam = pos ? { pos, at } : null; },
   tap: (id) => { const el = $(id); if (el) el.click(); return !!el; },
+  soloBot: (i, hp = 20, dist = 70, forceFlank = false) => {
+    const P = entities[0];
+    const e = entities[i];
+    if (!e.alive) resetEntity(e);
+    for (let k = 1; k < entities.length; k++) if (k !== i && entities[k].alive) kill(entities[k], P);
+    e.x = P.x + dist; e.z = P.z; e.hp = hp; e.meds = 2; e.healT = 0;
+    e.engage = null; e.cover = null; e.goal = null; e.goalItem = null; e.think = 0;
+    e.flankForce = forceFlank;
+  },
+  clearSpot: (dist, needCover) => {        // an open spot a bot can see the player from (test helper)
+    const P = entities[0];
+    for (let k = 0; k < 90; k++) {
+      const a = k * TAU / 90, x = P.x + Math.cos(a) * dist, z = P.z + Math.sin(a) * dist;
+      if (Math.hypot(x, z) > MAP_R - 10 || !isClear(x, z, 1.2) || !los(P.x, P.z, x, z)) continue;
+      if (needCover && !findCover({ x, z }, P)) continue;
+      return [x, z];
+    }
+    return null;
+  },
+  hurtFrom: (i, dmg, j) => applyDamage(entities[i], dmg, entities[j]),
+  setMeds: (i, n) => { entities[i].meds = n; },
+  setHp: (i, hp) => { entities[i].hp = hp; },
+  setBotSkill: (i, s) => { entities[i].skill = s; },
+  pickSkin: (k) => { const b = $('skins').children[k]; if (b) b.click(); return !!b; },
+  endState: () => ({ title: $('endtitle').textContent, sum: $('endsum').textContent, score: $('endscore').textContent }),
+  hitMarkNow: () => { hitMarkT = 0.22; hitMarkHead = false; hitMarkKill = false; dbg.marks++; },
 };
 
 boot();

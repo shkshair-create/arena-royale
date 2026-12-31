@@ -64,6 +64,25 @@
   @media (pointer:coarse){.br{bottom:282px;right:14px}}
   #stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 3px rgba(255,255,255,.5);display:none}
   #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.5)}
+  .pick{margin:10px 0 0;font-size:12px}
+  .pick>span{display:block;margin-bottom:5px;font-weight:700;color:#ffc53d}
+  #diffs button{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:700;font-size:13px;padding:7px 12px;margin:0 3px;cursor:pointer}
+  #diffs button.on{background:#ff8a1f;color:#1b1204}
+  #skins{display:flex;justify-content:center;gap:7px;flex-wrap:wrap}
+  .sw{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
+  .sw.on{border-color:#fff;box-shadow:0 0 0 2px #ffc53d}
+  #bestmenu{font-size:13px;color:#ffc53d;margin:8px 0 0;font-weight:700}
+  #stance{color:#9fe870}
+  #hitm{position:absolute;left:50%;top:50%;width:0;height:0;display:none}
+  #hitm.on{display:block}
+  #hitm::before,#hitm::after{content:"";position:absolute;left:-1.5px;top:-10px;width:3px;height:20px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+  #hitm::before{transform:rotate(45deg)}
+  #hitm::after{transform:rotate(-45deg)}
+  #hitm.head::before,#hitm.head::after{background:#ffd34d}
+  #hitm.kill::before,#hitm.kill::after{background:#ff4d4d}
+  #dirind{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0}
+  #dirind i{position:absolute;left:-15px;top:-150px;width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:28px solid #ff4d4d;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
+  #crouch{right:92px;bottom:202px;width:56px;height:56px;font-size:11px}
 </style>
 </head>
 <body>
@@ -73,6 +92,8 @@
   <div class="tl">
     <div><span class="pill" id="alive">20 alive</span><span class="pill" id="kills">Kills 0</span></div>
     <div id="zonet">Zone</div>
+    <div id="diffp"></div>
+    <div id="stance"></div>
   </div>
   <canvas id="mini" width="300" height="300"></canvas>
   <div id="feed"></div>
@@ -84,6 +105,8 @@
   </div>
   <div class="br"><div id="ammo">12 / 36</div><div id="wname">Pistol</div><div id="slots">[1] 2 3 4 5</div><div id="grencnt">Grenades 1</div></div>
   <div id="cross"></div>
+  <div id="hitm"></div>
+  <div id="dirind"><i></i></div>
   <div id="scopeov"></div>
   <div id="toast"></div>
 </div>
@@ -96,6 +119,7 @@
   <button class="tbtn" id="swap">SWAP</button>
   <button class="tbtn" id="gren">GRENADE</button>
   <button class="tbtn" id="scope">SCOPE</button>
+  <button class="tbtn" id="crouch">CROUCH</button>
   <div id="stick"><div id="knob"></div></div>
 </div>
 
@@ -113,11 +137,15 @@
     <p class="sub">Last one standing wins. 19 bots, one island.</p>
     <button class="btn" id="play">PLAY</button><br>
     <button class="btn alt" id="gfx">Graphics: High</button>
+    <p id="bestmenu"></p>
+    <div class="pick"><span>Bots</span><div id="diffs"><button data-d="easy">Easy</button><button data-d="normal">Normal</button><button data-d="hard">Hard</button></div></div>
+    <div class="pick"><span>Your colour</span><div id="skins"></div></div>
     <div class="how">
       <b>Move</b>: WASD or the left stick on touch<br>
       <b>Look</b>: mouse (click the game first) or drag on the right side<br>
       <b>Shoot</b>: left click or FIRE &nbsp; <b>Reload</b>: R or RELOAD &nbsp; <b>Jump</b>: Space<br>
       <b>Guns</b>: keys 1-5 or the mouse wheel (SWAP on touch) &nbsp; <b>Scope</b>: F on the sniper &nbsp; <b>Grenade</b>: G<br>
+      <b>Crouch</b>: C or CROUCH on touch (slower, harder to hit)<br>
       Grab guns, ammo, medkits and armour. Stay inside the blue ring, it shrinks.
     </div>
     <p class="credit">Art: Kenney (CC0). Sounds: Kenney, OpenGameArt (CC0). Built with three.js.</p>
@@ -135,6 +163,8 @@
   <div class="card">
     <h1 id="endtitle">WINNER</h1>
     <p class="sub" id="endsub"></p>
+    <p class="sub" id="endsum"></p>
+    <p class="sub" id="endscore"></p>
     <button class="btn" id="again">PLAY AGAIN</button>
   </div>
 </div>

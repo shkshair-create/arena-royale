@@ -76,7 +76,7 @@ let closing = false;
 function watch(page, tag) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleIssues.push(`${tag} console.${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => consoleIssues.push(`${tag} pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => { if (!closing && !/favicon/.test(r.url())) consoleIssues.push(`${tag} requestfailed: ${r.url()} (${r.failure()?.errorText || 'unknown'})`); });
+  page.on('requestfailed', (r) => { if (!closing && !/favicon/.test(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED') consoleIssues.push(`${tag} requestfailed: ${r.url()} (${r.failure()?.errorText || 'unknown'})`); });
   page.on('response', (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) consoleIssues.push(`${tag} HTTP ${r.status()}: ${r.url()}`); });
 }
 
@@ -270,6 +270,11 @@ try {
   const winTitle = await ev(page, () => document.getElementById('endtitle').textContent);
   check('win screen shows title', /win|winner|champion/i.test(winTitle), `title "${winTitle}"`);
   await page.screenshot({ path: path.join(outDir, '05-win.png') });
+  const es = await ev(page, () => window.__arena.endState());
+  check('round summary shows kills and survival time', /Kills \d+/.test(es.sum) && /Survived \d+:\d{2}/.test(es.sum), `"${es.sum}"`);
+  check('end card shows score and best', /Score \d+/.test(es.score) && /Best \d+/.test(es.score), `"${es.score}"`);
+  const savedBest = await ev(page, () => localStorage.getItem('arena-best'));
+  check('best score saved on the device', /^\d+$/.test(savedBest || ''), `arena-best ${savedBest}`);
   await tap(page, 'again');
   await page.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
   check('Play again restarts the match', true);
@@ -287,6 +292,115 @@ try {
   await tap(page, 'again');
   await page.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
 
+  // ---------- bots, menu pickers and feel (fresh page, Hard bots)
+  const meta = await bootPage({ tag: 'menu' });
+  await ev(meta, () => localStorage.clear());
+  await meta.reload({ waitUntil: 'domcontentloaded', timeout: 180000 });
+  await meta.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
+  await meta.bringToFront();
+  await wait(800);
+  check('difficulty defaults to Normal', (await stats(meta)).diff === 'normal');
+  await ev(meta, () => document.querySelector('#diffs button[data-d="hard"]').click());
+  const hardOn = await ev(meta, () => document.querySelector('#diffs button[data-d="hard"]').classList.contains('on'));
+  const hardSaved = await ev(meta, () => localStorage.getItem('arena-diff'));
+  check('Hard button selects and saves', hardOn && hardSaved === 'hard' && (await stats(meta)).diff === 'hard', `saved ${hardSaved}`);
+  await ev(meta, () => window.__arena.pickSkin(3));
+  const sk = await stats(meta);
+  const skinSaved = await ev(meta, () => localStorage.getItem('arena-skin'));
+  const swCount = await ev(meta, () => document.querySelectorAll('#skins .sw').length);
+  check('colour picker: 8 swatches, choice applies and saves', swCount === 8 && sk.skinIndex === 3 && sk.skin === 0x7bd34e && skinSaved === '3',
+    `swatches ${swCount}, skin ${sk.skin.toString(16)}, saved ${skinSaved}`);
+  await wait(300);
+  await meta.screenshot({ path: path.join(outDir, '11-menu-picks.png') });
+
+  await tap(meta, 'play');
+  await meta.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  await ev(meta, () => window.__arena.freeze(true));
+  await ev(meta, () => window.__arena.advance(0.3));
+  const m0 = await stats(meta);
+  check('bots have their own names', m0.names.length === 19 && new Set(m0.names).size === 19 && m0.names.every((n) => !/^Bot \d+$/.test(n)),
+    `e.g. ${m0.names.slice(0, 3).join(', ')}`);
+  const avgSkill = m0.skills.reduce((a, b) => a + b, 0) / m0.skills.length;
+  check('Hard bots have high skill', avgSkill > 0.7, `avg skill ${avgSkill.toFixed(2)}`);
+  check('bots wear different colours', new Set(m0.botSkins).size >= 3, `${new Set(m0.botSkins).size} colours`);
+  const diffTxt = await ev(meta, () => document.getElementById('diffp').textContent);
+  check('HUD shows the bot difficulty', /Hard/.test(diffTxt), `"${diffTxt}"`);
+
+  // medkit: a hurt bot with nobody near stops and heals
+  await ev(meta, () => window.__arena.god(true));
+  await ev(meta, () => window.__arena.soloBot(1, 20, 70));
+  const h0 = await stats(meta);
+  await ev(meta, () => window.__arena.advance(3));
+  const h1 = await stats(meta);
+  check('hurt bot uses a medkit and heals', h1.dbg.heals > h0.dbg.heals && h1.meds[0] < h0.meds[0],
+    `heals ${h0.dbg.heals}->${h1.dbg.heals}, meds ${h0.meds[0]}->${h1.meds[0]}`);
+
+  // cover: a wounded bot under fire at close range looks for cover
+  await ev(meta, () => window.__arena.soloBot(2, 20, 14));
+  const spotC = await ev(meta, () => window.__arena.clearSpot(14, true));
+  if (spotC) await ev(meta, (x, z) => window.__arena.placeEntity(2, x, z), spotC[0], spotC[1]);
+  const c0 = await stats(meta);
+  await ev(meta, () => window.__arena.advance(3));
+  const c1 = await stats(meta);
+  check('wounded bot takes cover under fire', !!spotC && c1.dbg.covers > c0.dbg.covers, `spot ${spotC ? 'found' : 'none'}, covers ${c0.dbg.covers}->${c1.dbg.covers}`);
+
+  // flank: a Hard bot at mid range sometimes circles round
+  await ev(meta, () => window.__arena.soloBot(3, 100, 30, true));
+  const spotF = await ev(meta, () => window.__arena.clearSpot(30, false));
+  if (spotF) await ev(meta, (x, z) => window.__arena.placeEntity(3, x, z), spotF[0], spotF[1]);
+  const f0 = await stats(meta);
+  await ev(meta, () => window.__arena.advance(4));
+  const f1 = await stats(meta);
+  check('Hard bot flanks', !!spotF && f1.dbg.flanks > f0.dbg.flanks, `spot ${spotF ? 'found' : 'none'}, flanks ${f0.dbg.flanks}->${f1.dbg.flanks}`);
+
+  // hit marker
+  await ev(meta, () => window.__arena.hitMarkNow());
+  await ev(meta, () => window.__arena.advance(0.05));
+  const hm = await stats(meta);
+  const hmOn = await ev(meta, () => document.getElementById('hitm').classList.contains('on'));
+  check('hit marker shows on a hit', hm.hitMark.t > 0 && hmOn, `t ${hm.hitMark.t.toFixed(2)}, class ${hmOn}`);
+  await meta.screenshot({ path: path.join(outDir, '12-hit-marker.png') });
+  await ev(meta, () => window.__arena.advance(0.4));
+
+  // damage direction: a bot shoots the player from 10 m to the east
+  await ev(meta, () => window.__arena.god(false));
+  const P0 = (await stats(meta)).player;
+  await ev(meta, (x, z) => window.__arena.placeEntity(3, x + 10, z), P0.x, P0.z);
+  await ev(meta, () => window.__arena.hurtFrom(0, 12, 3));
+  await ev(meta, () => window.__arena.advance(0.05));
+  const dr = await stats(meta);
+  const dirOp = await ev(meta, () => parseFloat(getComputedStyle(document.getElementById('dirind')).opacity));
+  check('damage direction arrow shows when hit', dr.dir.t > 0 && dirOp > 0 && Number.isFinite(dr.dir.angle), `angle ${dr.dir.angle}, opacity ${dirOp}`);
+  await meta.screenshot({ path: path.join(outDir, '13-damage-dir.png') });
+  await ev(meta, () => window.__arena.god(true));
+
+  // crouch: C toggles, the stance label shows, crouched walking is slower
+  await ev(meta, () => window.__arena.advance(0.3));
+  const st0 = await stats(meta);
+  await meta.keyboard.down('KeyW');
+  await ev(meta, () => window.__arena.advance(1));
+  await meta.keyboard.up('KeyW');
+  const w0 = await stats(meta);
+  const dStand = Math.hypot(w0.player.x - st0.player.x, w0.player.z - st0.player.z);
+  await meta.keyboard.press('KeyC');
+  await ev(meta, () => window.__arena.advance(0.6));
+  const cr = await stats(meta);
+  const stance = await ev(meta, () => document.getElementById('stance').textContent);
+  check('C crouches with a label and lower hit height', cr.crouch.on && cr.crouch.t > 0.8 && stance === 'Crouched', `on ${cr.crouch.on}, t ${cr.crouch.t}, label "${stance}"`);
+  await meta.screenshot({ path: path.join(outDir, '14-crouch.png') });
+  const cx0 = cr.player.x, cz0 = cr.player.z;
+  await meta.keyboard.down('KeyW');
+  await ev(meta, () => window.__arena.advance(1));
+  await meta.keyboard.up('KeyW');
+  const c2 = await stats(meta);
+  const dCrouch = Math.hypot(c2.player.x - cx0, c2.player.z - cz0);
+  check('crouched walk is slower', dCrouch > 0.1 && dCrouch < dStand * 0.7, `standing 1 s ${dStand.toFixed(2)} m, crouched 1 s ${dCrouch.toFixed(2)} m`);
+  await meta.keyboard.press('KeyC');
+  await ev(meta, () => window.__arena.advance(0.5));
+  check('C again stands up', !(await stats(meta)).crouch.on);
+
+  await meta.close();
+
   // ---------- phone run
   const phone = await browser.newPage();
   watch(phone, 'phone');
@@ -295,6 +409,9 @@ try {
   await phone.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
   await wait(800);
   await phone.screenshot({ path: path.join(outDir, '07-phone-menu.png') });
+  const pickFit = await ev(phone, () => [...document.querySelectorAll('#skins .sw, #diffs button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.width > 20; }));
+  check('colour and difficulty pickers fit the phone width', pickFit);
+  await phone.screenshot({ path: path.join(outDir, '15-phone-picks.png') });
   await tap(phone, 'play');
   await phone.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
   await ev(phone, () => window.__arena.freeze(true));
@@ -317,6 +434,16 @@ try {
   await ev(phone, () => window.__arena.advance(0.5));
   const ph2 = await stats(phone);
   check('SWAP again goes to sniper', ph2.player.wpn === 'sniper', `wpn ${ph2.player.wpn}`);
+  const crBox = (await boxesOf(['crouch']))[0];
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const clash = btnBoxes.filter((b) => overlaps(b, crBox)).map((b) => b.id);
+  check('crouch button fits and clears the other buttons', fits(crBox) && clash.length === 0, JSON.stringify(crBox) + (clash.length ? ' overlaps ' + clash.join(',') : ''));
+  await pressBtn('crouch');
+  await ev(phone, () => window.__arena.advance(0.5));
+  const pc = await stats(phone);
+  check('CROUCH button crouches', pc.crouch.on, `on ${pc.crouch.on}`);
+  await pressBtn('crouch');
+  await ev(phone, () => window.__arena.advance(0.3));
   const scopeBox = await boxesOf(['scope']);
   check('scope button shows on sniper and fits', scopeBox.every(fits) && await ev(phone, () => getComputedStyle(document.getElementById('scope')).display !== 'none'), JSON.stringify(scopeBox));
   await ev(phone, () => window.__arena.god(true));

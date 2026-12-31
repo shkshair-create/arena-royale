@@ -48,14 +48,20 @@ anything noncommercial, and anything under AGPL.
 - Grenades: G (or GRENADE on touch). Start with one, pick up more.
 - Ammo is shared per type (light, heavy, shell). Pick up guns and ammo on the map.
 
-## Next phases (not started)
-- Bots: skill levels, cover, flanking, healing, third-party fights, better loot,
-  names, Easy/Normal/Hard on the start screen.
-- Colour skins for the player and bots, with a picker on the start screen.
-- Map: enterable buildings with loot, a bigger zone or a river and bridge, and a
-  drivable jeep if time allows.
-- Feel: hit markers, damage direction, crouch, footstep and gunshot audio,
-  round summary, best score saved on the device.
+## Phase 2 - bots, skins, feel (done in this release)
+- Bots: Easy, Normal and Hard (picker on the start screen, saved on the device).
+  Bots have their own names, skill levels, cover when hurt, flanking, medkits
+  (two per bot, patch up when nobody is close), and they pick better guns and loot.
+- Colour skins: eight colours for the player (picker on the start screen). Bots
+  wear the other colours, on the same model.
+- Feel: hit marker (head and kill variants), damage-direction arrow, crouch
+  (C or CROUCH on touch: slower, lower target), round summary (kills, survival
+  time, place), best score saved on the device.
+
+## Not done yet
+- Map: enterable buildings with loot, a bigger zone or a river and bridge.
+- A drivable jeep.
+- Footstep and gunshot audio beyond the current set.
 
 ## Credits
 - Kenney (kenney.nl): Animated Characters, Nature Kit, City Kit Suburban,
