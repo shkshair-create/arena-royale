@@ -49,7 +49,11 @@ let playerSkin = +(localStorage.getItem('arena-skin') || 0);
 if (!(playerSkin >= 0 && playerSkin < SKINS.length)) playerSkin = 0;
 let bestScore = +(localStorage.getItem('arena-best') || 0) || 0;
 let sens = Math.min(2, Math.max(0.4, (+localStorage.getItem('arena-sens') || 100) / 100));   // look sensitivity from the menu slider
-let aimAssist = localStorage.getItem('arena-aim') !== 'off';                                 // Easy-mode aim assist (on by default)
+let aimAssist = localStorage.getItem('arena-aim') !== 'off';
+let botN = Math.min(BOTS, Math.max(4, +(localStorage.getItem('arena-bots') || BOTS) || BOTS));   // bots in the next match (lobby selector)
+let soundOn = localStorage.getItem('arena-sound') !== 'off';
+function playerName() { return (localStorage.getItem('arena-name') || '').trim().slice(0, 12) || 'You'; }
+function bump(key, by) { localStorage.setItem(key, String((+localStorage.getItem(key) || 0) + by)); }                                 // Easy-mode aim assist (on by default)
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
@@ -213,7 +217,7 @@ function initAudio() {
   }
 }
 function playFile(key, vol = 0.5, rate = 1) {
-  if (!actx || !decoded[key]) return;
+  if (!actx || !decoded[key] || !soundOn) return;
   const s = actx.createBufferSource();
   s.buffer = decoded[key];
   s.playbackRate.value = rate;
@@ -223,7 +227,7 @@ function playFile(key, vol = 0.5, rate = 1) {
   s.start();
 }
 function tone(f1, f2, dur, type, vol) {
-  if (!actx) return;
+  if (!actx || !soundOn) return;
   const t0 = actx.currentTime;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = type;
@@ -245,7 +249,7 @@ const SHOT_SOUND = {
   boom: { f: 500, tail: 0.6 },
 };
 function gunSound(kind, vol) {
-  if (!actx || !noiseBuf || vol <= 0.01) return;
+  if (!actx || !noiseBuf || vol <= 0.01 || !soundOn) return;
   const s = SHOT_SOUND[kind] || SHOT_SOUND.pistol;
   const t0 = actx.currentTime;
   const src = actx.createBufferSource();
@@ -642,7 +646,7 @@ function spawnAll() {
   const skins = shuffle(SKINS.map((_, k) => k).filter((k) => k !== 0 && k !== playerSkin));
   for (const e of entities) {
     if (e.isPlayer) {
-      e.name = 'You'; e.skill = 1; e.acc = 1; e.sight = 0;
+      e.name = playerName(); e.skill = 1; e.acc = 1; e.sight = 0;
       setSkin(e, SKINS[playerSkin].hex);
     } else {
       e.name = names[(e.id - 1) % names.length];
@@ -661,6 +665,7 @@ function spawnAll() {
     e.face = Math.random() * TAU;
     e.aim.set(-Math.sin(e.face), 0, -Math.cos(e.face));
     resetEntity(e);
+    if (!e.isPlayer && e.id > botN) e.alive = false;   // not in this match (lobby bot count)
   }
 }
 function playAnim(e, name, fade = 0.2, once = false) {
@@ -1445,13 +1450,16 @@ function endMatch(kind, rank) {
   clearGrenades();
   if (document.pointerLockElement) document.exitPointerLock();
   const P = entities[0];
-  const placeTxt = kind === 'win' ? 'Place #1 of ' + (BOTS + 1) : kind === 'lose' ? 'Place #' + rank + ' of ' + (BOTS + 1) : 'Still alive at time up';
+  const placeTxt = kind === 'win' ? 'Place #1 of ' + (botN + 1) : kind === 'lose' ? 'Place #' + rank + ' of ' + (botN + 1) : 'Still alive at time up';
   const score = P.kills * 100 + Math.floor(matchT) + (kind === 'win' ? 300 : 0);
   const isBest = score > bestScore;
   if (isBest) { bestScore = score; localStorage.setItem('arena-best', String(score)); }
+  bump('arena-matches', 1);
+  if (kind === 'win') bump('arena-wins', 1);
+  bump('arena-kills', P.kills);
   let title, sub;
   if (kind === 'win') { title = 'WINNER WINNER'; sub = 'Last one standing.'; }
-  else if (kind === 'lose') { title = 'ELIMINATED'; sub = `You finished #${rank} of ${BOTS + 1}.`; }
+  else if (kind === 'lose') { title = 'ELIMINATED'; sub = `You finished #${rank} of ${botN + 1}.`; }
   else { title = "TIME'S UP"; sub = `${aliveCount()} still alive when the clock ran out.`; }
   $('endtitle').textContent = title;
   $('endsub').textContent = sub;
@@ -1619,6 +1627,7 @@ function setupLineup() {
 }
 function bindInput() {
   window.addEventListener('keydown', (ev) => {
+    if (ev.target && ev.target.tagName === 'INPUT') return;   // typing a name in the lobby
     keys[ev.code] = true;
     if (ev.code === 'Space') { ev.preventDefault(); if (!ev.repeat) jumpReq = true; }
     if (ev.code === 'KeyR' && !ev.repeat) reloadReq = true;
@@ -1711,8 +1720,10 @@ function bindInput() {
   holdBtn('crouch', () => { crouchReq = true; });
 
   const click = () => playFile('click', 0.4);
-  $('play').addEventListener('click', () => { click(); initAudio(); startMatch(); });
-  $('again').addEventListener('click', () => { click(); initAudio(); startMatch(); });
+  $('play').addEventListener('click', () => { click(); startWithCountdown(); });
+  $('again').addEventListener('click', () => { click(); startWithCountdown(); });
+  $('lobbybtn').addEventListener('click', () => { click(); backToLobby(); });
+  $('quitbtn').addEventListener('click', () => { click(); backToLobby(); });
   $('resume').addEventListener('click', () => { click(); resume(); });
   $('gfx').addEventListener('click', () => {
     click();
@@ -1764,6 +1775,107 @@ function bindInput() {
     localStorage.setItem('arena-aim', aimAssist ? 'on' : 'off');
     showAim();
   });
+  // lobby tabs, name, bot count, sound
+  for (const b of $('tabs').querySelectorAll('button')) {
+    b.addEventListener('click', () => { click(); showTab(b.dataset.t); });
+  }
+  const pn = $('pname');
+  pn.value = localStorage.getItem('arena-name') || '';
+  pn.addEventListener('input', () => {
+    localStorage.setItem('arena-name', pn.value.trim().slice(0, 12));
+    entities[0].name = playerName();
+  });
+  setBots(botN);
+  $('botdn').addEventListener('click', () => { click(); setBots(botN - 1); });
+  $('botup').addEventListener('click', () => { click(); setBots(botN + 1); });
+  const sndBtn = $('sndbtn');
+  const showSnd = () => { sndBtn.textContent = soundOn ? 'On' : 'Off'; };
+  showSnd();
+  sndBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    localStorage.setItem('arena-sound', soundOn ? 'on' : 'off');
+    showSnd();
+    click();
+  });
+  showTab('lobby');
+}
+function setBots(n) {
+  botN = clamp(Math.round(n), 4, BOTS);
+  localStorage.setItem('arena-bots', String(botN));
+  $('botv').textContent = 'Bots: ' + botN;
+}
+
+// ---------- lobby: tabs, weapon list, stats, 3-2-1 drop, back to lobby
+let countT = null, counting = false;
+function showTab(name) {
+  for (const b of $('tabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.t === name);
+  for (const p of document.querySelectorAll('.tabp')) p.classList.toggle('hidden', p.id !== 'tab-' + name);
+  if (name === 'weapons') renderWeapons();
+  if (name === 'stats') renderStats();
+}
+function renderWeapons() {
+  const box = $('wlist');
+  box.innerHTML = '';
+  for (const k of WKEYS) {
+    const w = WEAPONS[k];
+    const d = document.createElement('div');
+    d.className = 'wrow';
+    const dmg = w.dmg + (w.pellets > 1 ? ' x' + w.pellets + ' pellets' : '');
+    d.innerHTML = '<b>' + w.slot + '. ' + w.name + '</b><b>Damage ' + dmg + '</b>' +
+      '<small>Magazine ' + w.mag + '  |  Range ' + w.range + ' m  |  ' + (1 / w.rate).toFixed(1) + ' shots/s  |  ' +
+      (w.auto ? 'hold to spray' : 'one shot per tap') + (w.scope ? '  |  scope (F)' : '') + '</small>';
+    box.appendChild(d);
+  }
+}
+function renderStats() {
+  const g = (k) => (+localStorage.getItem(k) || 0);
+  $('stats').innerHTML = 'Best score: <b>' + g('arena-best') + '</b><br>Matches played: <b>' + g('arena-matches') +
+    '</b><br>Wins: <b>' + g('arena-wins') + '</b><br>Total kills: <b>' + g('arena-kills') + '</b>';
+}
+function startWithCountdown() {
+  if (counting || state === 'playing') return;
+  initAudio();
+  counting = true;
+  $('menu').classList.add('hidden');
+  $('end').classList.add('hidden');
+  const drop = $('drop');
+  drop.classList.remove('hidden');
+  let n = 3;
+  const tick = () => {
+    if (n > 0) {
+      drop.innerHTML = '<div><small style="font-size:18px;letter-spacing:2px">DROPPING IN</small><br>' + n + '</div>';
+      playFile('click', 0.5);
+      n--;
+      countT = setTimeout(tick, 800);
+    } else {
+      drop.textContent = 'GO!';
+      playFile('ok', 0.6);
+      countT = setTimeout(() => {
+        countT = null; counting = false;
+        drop.classList.add('hidden');
+        startMatch();
+      }, 500);
+    }
+  };
+  tick();
+}
+function backToLobby() {
+  if (countT) { clearTimeout(countT); countT = null; }
+  counting = false;
+  $('drop').classList.add('hidden');
+  state = 'menu';
+  mouseFire = false; touchFire = false; dragLook = false; crouchReq = false;
+  clearGrenades();
+  if (document.pointerLockElement) document.exitPointerLock();
+  for (const e of entities) resetEntity(e);
+  entities[0].name = playerName();
+  setupLineup();
+  for (const id of ['end', 'pause', 'hud']) $(id).classList.add('hidden');
+  $('touch').style.display = 'none';
+  $('menu').classList.remove('hidden');
+  $('bestmenu').textContent = 'Best score: ' + bestScore;
+  refreshPicks();
+  showTab('lobby');
 }
 function refreshPicks() {
   [...$('skins').children].forEach((b, k) => b.classList.toggle('on', k === playerSkin));

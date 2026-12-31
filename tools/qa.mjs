@@ -255,8 +255,14 @@ try {
   await wait(200);
   const paused = await stats(page);
   check('Escape pauses', paused.state === 'paused', `state ${paused.state}`);
-  await page.keyboard.press('Escape');
-  await wait(200);
+  await tap(page, 'quitbtn');
+  await wait(300);
+  const ql = await stats(page);
+  const lobbyBack = await ev(page, () => !document.getElementById('menu').classList.contains('hidden') && document.getElementById('hud').classList.contains('hidden'));
+  check('BACK TO LOBBY from the pause card', ql.state === 'menu' && lobbyBack, `state ${ql.state}`);
+  await tap(page, 'play');
+  await page.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  check('START again after going back to the lobby', true);
 
   // quality toggle
   const q0 = await ev(page, () => localStorage.getItem('arena-gfx'));
@@ -294,7 +300,13 @@ try {
   const loseTitle = await ev(page, () => document.getElementById('endtitle').textContent);
   check('lose screen shows title', /out|lost|lose|died|eliminat/i.test(loseTitle), `title "${loseTitle}"`);
   await page.screenshot({ path: path.join(outDir, '06-lose.png') });
-  await tap(page, 'again');
+  await tap(page, 'lobbybtn');
+  await wait(300);
+  const endLobby = await stats(page);
+  check('BACK TO LOBBY from the end card', endLobby.state === 'menu', `state ${endLobby.state}`);
+  const matchesSaved = await ev(page, () => localStorage.getItem('arena-matches'));
+  check('round count saved on the device', /^\d+$/.test(matchesSaved || '') && +matchesSaved >= 2, `arena-matches ${matchesSaved}`);
+  await tap(page, 'play');
   await page.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
 
   // ---------- bots, menu pickers and feel (fresh page, Hard bots)
@@ -305,6 +317,26 @@ try {
   await meta.bringToFront();
   await wait(800);
   check('difficulty defaults to Normal', (await stats(meta)).diff === 'normal');
+  const lobbyFirst = await ev(meta, () => !document.getElementById('menu').classList.contains('hidden') && !document.getElementById('tab-lobby').classList.contains('hidden') && !!document.getElementById('play'));
+  check('lobby shows first with START', lobbyFirst);
+  await tap(meta, 'tb-weapons');
+  const wTab = await ev(meta, () => ({ rows: document.querySelectorAll('#wlist .wrow').length, shown: !document.getElementById('tab-weapons').classList.contains('hidden'), lobbyHidden: document.getElementById('tab-lobby').classList.contains('hidden') }));
+  check('weapons tab lists 5 guns', wTab.rows === 5 && wTab.shown && wTab.lobbyHidden, JSON.stringify(wTab));
+  await tap(meta, 'tb-stats');
+  const statsTxt = await ev(meta, () => document.getElementById('stats').textContent);
+  check('stats tab shows best score and matches', /Best score/.test(statsTxt) && /Matches played/.test(statsTxt));
+  await tap(meta, 'tb-how');
+  const howShown = await ev(meta, () => !document.getElementById('tab-how').classList.contains('hidden'));
+  check('how to play tab opens', howShown);
+  await tap(meta, 'tb-lobby');
+  await meta.click('#pname', { clickCount: 3 });
+  await meta.type('#pname', 'Noor Test');
+  const nameSaved = await ev(meta, () => localStorage.getItem('arena-name'));
+  check('name field saves on the device (spaces allowed)', nameSaved === 'Noor Test', `saved "${nameSaved}"`);
+  await tap(meta, 'botdn');
+  const botTxt = await ev(meta, () => document.getElementById('botv').textContent + '|' + localStorage.getItem('arena-bots'));
+  check('bots selector changes count and saves', botTxt === 'Bots: 18|18', botTxt);
+  await tap(meta, 'tb-settings');
   await ev(meta, () => document.querySelector('#diffs button[data-d="hard"]').click());
   const hardOn = await ev(meta, () => document.querySelector('#diffs button[data-d="hard"]').classList.contains('on'));
   const hardSaved = await ev(meta, () => localStorage.getItem('arena-diff'));
@@ -317,6 +349,7 @@ try {
   check('look speed slider and aim assist save', sensSaved === '150' && aimBefore === 'On' && aimAfter === 'Off|off', `sens ${sensSaved}, aim ${aimBefore}->${aimAfter}`);
   await tap(meta, 'aimbtn');
   await ev(meta, () => { const r = document.getElementById('sens'); r.value = 100; r.dispatchEvent(new Event('input')); });
+  await tap(meta, 'tb-lobby');
   await ev(meta, () => window.__arena.pickSkin(3));
   const sk = await stats(meta);
   const skinSaved = await ev(meta, () => localStorage.getItem('arena-skin'));
@@ -327,7 +360,12 @@ try {
   await meta.screenshot({ path: path.join(outDir, '11-menu-picks.png') });
 
   await tap(meta, 'play');
+  await wait(250);
+  const dropShown = await ev(meta, () => !document.getElementById('drop').classList.contains('hidden') && /\d|GO/.test(document.getElementById('drop').textContent));
+  check('START shows the 3-2-1 drop countdown', dropShown);
   await meta.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  const botsInMatch = (await stats(meta)).alive;
+  check('match uses the chosen bot count (player + 18)', botsInMatch === 19, `alive ${botsInMatch}`);
   await ev(meta, () => window.__arena.freeze(true));
   await ev(meta, () => window.__arena.advance(0.3));
   const m0 = await stats(meta);
