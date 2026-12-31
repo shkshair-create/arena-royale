@@ -121,6 +121,11 @@ try {
   await page.keyboard.up('KeyW');
   const moved = Math.hypot(s1.player.x - s0.player.x, s1.player.z - s0.player.z);
   check('WASD moves the player', moved > 2, `moved ${moved.toFixed(2)} m in 2 s`);
+  const keysShown = await ev(page, () => getComputedStyle(document.getElementById('keys')).display !== 'none' && /WASD/.test(document.getElementById('keys').textContent));
+  check('PC key-hint strip shows during play', keysShown);
+  await page.keyboard.press('KeyE');
+  await ev(page, () => window.__arena.advance(0.2));
+  check('E key runs without error', true);
   check('run animation while moving', s1.player.anim === 'Run' || s1.player.anim === 'Walk', `anim ${s1.player.anim}`);
 
   // jump
@@ -304,6 +309,14 @@ try {
   const hardOn = await ev(meta, () => document.querySelector('#diffs button[data-d="hard"]').classList.contains('on'));
   const hardSaved = await ev(meta, () => localStorage.getItem('arena-diff'));
   check('Hard button selects and saves', hardOn && hardSaved === 'hard' && (await stats(meta)).diff === 'hard', `saved ${hardSaved}`);
+  // look speed slider and aim assist toggle save on the device
+  const sensSaved = await ev(meta, () => { const r = document.getElementById('sens'); r.value = 150; r.dispatchEvent(new Event('input')); return localStorage.getItem('arena-sens'); });
+  const aimBefore = await ev(meta, () => document.getElementById('aimbtn').textContent);
+  await tap(meta, 'aimbtn');
+  const aimAfter = await ev(meta, () => document.getElementById('aimbtn').textContent + '|' + localStorage.getItem('arena-aim'));
+  check('look speed slider and aim assist save', sensSaved === '150' && aimBefore === 'On' && aimAfter === 'Off|off', `sens ${sensSaved}, aim ${aimBefore}->${aimAfter}`);
+  await tap(meta, 'aimbtn');
+  await ev(meta, () => { const r = document.getElementById('sens'); r.value = 100; r.dispatchEvent(new Event('input')); });
   await ev(meta, () => window.__arena.pickSkin(3));
   const sk = await stats(meta);
   const skinSaved = await ev(meta, () => localStorage.getItem('arena-skin'));
@@ -422,6 +435,22 @@ try {
   const fits = (b) => b.w > 30 && b.h > 30 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844;
   const btnBoxes = await boxesOf(['fire', 'jump', 'reload', 'swap', 'gren']);
   check('touch buttons fit on 390x844', btnBoxes.every(fits), JSON.stringify(btnBoxes));
+  // fixed left stick ring: always visible, on the left, and drags move the knob
+  const ringBox = (await boxesOf(['stick']))[0];
+  check('left stick ring is always visible on the phone', ringBox.w >= 120 && ringBox.x >= 0 && ringBox.x + ringBox.w <= 200 && ringBox.y + ringBox.h <= 844 && ringBox.y > 400, JSON.stringify(ringBox));
+  const ringC = await ev(phone, () => { const r = document.getElementById('stick').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const dragStick = async (dx, dy) => ev(phone, (a) => {
+    const mk = (type, x, y) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 77, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true });
+    document.body.dispatchEvent(mk('pointerdown', a[0], a[1]));
+    document.body.dispatchEvent(mk('pointermove', a[0] + a[2], a[1] + a[3]));
+    const t = document.getElementById('knob').style.transform;
+    document.body.dispatchEvent(mk('pointerup', a[0] + a[2], a[1] + a[3]));
+    return t;
+  }, [ringC[0], ringC[1], dx, dy]);
+  const knobT = await dragStick(30, 0);
+  check('dragging the ring moves the knob', /translate\(/.test(knobT), `transform "${knobT}"`);
+  check('knob returns to centre on release', (await ev(phone, () => document.getElementById('knob').style.transform)) === '');
+  check('key-hint strip hidden on touch', (await ev(phone, () => getComputedStyle(document.getElementById('keys')).display)) === 'none');
   // SWAP and GRENADE buttons (press like a finger: pointerdown)
   const pressBtn = (id) => ev(phone, (i) => document.getElementById(i).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })), id);
   await ev(phone, (k) => window.__arena.give(k), 'smg');

@@ -62,8 +62,13 @@
   #gren{right:22px;bottom:146px;width:56px;height:56px;font-size:11px}
   #scope{right:22px;bottom:212px;width:56px;height:56px;font-size:11px;display:none}
   @media (pointer:coarse){.br{bottom:282px;right:14px}}
-  #stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 3px rgba(255,255,255,.5);display:none}
-  #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.5)}
+  #stick{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:96px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.16);box-shadow:inset 0 0 0 3px rgba(255,255,255,.55);pointer-events:none}
+  #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.6);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  #keys{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:none;white-space:nowrap;font-size:12px;font-weight:700;background:rgba(0,0,0,.45);padding:5px 12px;border-radius:999px;color:#fff}
+  #keys b{color:#ffc53d}
+  #aimbtn{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:700;font-size:13px;padding:7px 12px;margin-left:6px;cursor:pointer}
+  #sens{width:55%;vertical-align:middle;accent-color:#ff8a1f}
+  #sensv{margin-left:6px;font-size:13px}
   .pick{margin:10px 0 0;font-size:12px}
   .pick>span{display:block;margin-bottom:5px;font-weight:700;color:#ffc53d}
   #diffs button{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:700;font-size:13px;padding:7px 12px;margin:0 3px;cursor:pointer}
@@ -111,6 +116,7 @@
   <div id="toast"></div>
 </div>
 <div id="hurt"></div>
+<div id="keys"><b>WASD</b> move &nbsp; <b>Mouse</b> look &nbsp; <b>Click</b> fire &nbsp; <b>Space</b> jump &nbsp; <b>C</b> crouch &nbsp; <b>R</b> reload &nbsp; <b>E</b> pick up &nbsp; <b>1-5</b> guns &nbsp; <b>G</b> grenade</div>
 
 <div id="touch">
   <button class="tbtn" id="fire">FIRE</button>
@@ -140,12 +146,15 @@
     <p id="bestmenu"></p>
     <div class="pick"><span>Bots</span><div id="diffs"><button data-d="easy">Easy</button><button data-d="normal">Normal</button><button data-d="hard">Hard</button></div></div>
     <div class="pick"><span>Your colour</span><div id="skins"></div></div>
+    <div class="pick"><span>Look speed</span><input type="range" id="sens" min="40" max="200" step="10"><b id="sensv"></b></div>
+    <div class="pick"><span>Easy aim assist</span><button id="aimbtn">On</button></div>
     <div class="how">
-      <b>Move</b>: WASD or the left stick on touch<br>
+      <b>Click PLAY, then click the game</b> to look around with the mouse.<br>
+      <b>Move</b>: WASD or the ring on the left (touch)<br>
       <b>Look</b>: mouse (click the game first) or drag on the right side<br>
       <b>Shoot</b>: left click or FIRE &nbsp; <b>Reload</b>: R or RELOAD &nbsp; <b>Jump</b>: Space<br>
       <b>Guns</b>: keys 1-5 or the mouse wheel (SWAP on touch) &nbsp; <b>Scope</b>: F on the sniper &nbsp; <b>Grenade</b>: G<br>
-      <b>Crouch</b>: C or CROUCH on touch (slower, harder to hit)<br>
+      <b>Crouch</b>: C or CROUCH on touch (slower, harder to hit) &nbsp; <b>Pick up</b>: E<br>
       Grab guns, ammo, medkits and armour. Stay inside the blue ring, it shrinks.
     </div>
     <p class="credit">Art: Kenney (CC0). Sounds: Kenney, OpenGameArt (CC0). Built with three.js.</p>

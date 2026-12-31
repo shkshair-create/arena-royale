@@ -48,6 +48,8 @@ let diff = DIFF[localStorage.getItem('arena-diff')] ? localStorage.getItem('aren
 let playerSkin = +(localStorage.getItem('arena-skin') || 0);
 if (!(playerSkin >= 0 && playerSkin < SKINS.length)) playerSkin = 0;
 let bestScore = +(localStorage.getItem('arena-best') || 0) || 0;
+let sens = Math.min(2, Math.max(0.4, (+localStorage.getItem('arena-sens') || 100) / 100));   // look sensitivity from the menu slider
+let aimAssist = localStorage.getItem('arena-aim') !== 'off';                                 // Easy-mode aim assist (on by default)
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
@@ -1040,7 +1042,7 @@ function kill(t, src) {
 const keys = {};
 let stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
 let look = { id: null, px: 0, py: 0 };
-let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false, crouchReq = false;
+let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false, crouchReq = false, pickReq = false;
 let mouseFire = false, touchFire = false, dragLook = false;
 let crossT = 0, hurtA = 0, toastT = 0, stepT = 0;
 let hitMarkT = 0, hitMarkHead = false, hitMarkKill = false, dirAng = 0, dirT = 0;
@@ -1103,17 +1105,49 @@ function updatePlayer(dt) {
   if (reloadReq) { startReload(P); reloadReq = false; }
   if (swapReq) { cycleWeapon(P, 1); swapReq = false; }
   if (grenReq) { throwGrenade(P); grenReq = false; }
+  if (pickReq) { pickReq = false; grabNearest(P); }
   if (scopeReq) { toggleScope(P); scopeReq = false; }
   const wantFire = mouseFire || touchFire;
   const w = WEAPONS[P.wpn];
   if (wantFire && (w.auto || !P.trig)) {
     if (P.fireCd <= 0 && P.reloadT <= 0 && P.swapT <= 0) {
       // hip-fired sniper is much less accurate than a scoped one
-      const spread = w.scope && !P.scoped ? w.spread * 6 : w.spread;
-      if (tryFire(P, camEye, camTarget.clone().sub(camEye).normalize(), spread)) P.trig = true;
+      let spread = w.scope && !P.scoped ? w.spread * 6 : w.spread;
+      let dir = camTarget.clone().sub(camEye).normalize();
+      if (aimAssist && diff === 'easy') {
+        const t = assistDir(P, dir);
+        if (t) { dir = t; spread *= 0.25; }
+      }
+      if (tryFire(P, camEye, dir, spread)) P.trig = true;
     }
   }
   if (!wantFire) P.trig = false;
+}
+
+// Easy aim assist: if an enemy sits close to the crosshair and a clear line, aim at its chest.
+function assistDir(P, dir) {
+  let best = null, bestDot = Math.cos(7 * Math.PI / 180);
+  for (const e of entities) {
+    if (e === P || !e.alive) continue;
+    const to = new THREE.Vector3(e.x - camEye.x, 1.1 + e.y - camEye.y, e.z - camEye.z);
+    const d = to.length();
+    if (d > 45 || d < 0.5) continue;
+    to.divideScalar(d);
+    const dot = to.dot(dir);
+    if (dot > bestDot && los(P.x, P.z, e.x, e.z)) { bestDot = dot; best = to; }
+  }
+  return best;
+}
+// E: pick up the nearest item within reach (walking over items also picks them up).
+function grabNearest(P) {
+  let best = null, bd = 2.2;
+  for (const it of loots) {
+    if (it.taken || !wantsLoot(P, it)) continue;
+    const d = Math.hypot(it.x - P.x, it.z - P.z);
+    if (d < bd) { bd = d; best = it; }
+  }
+  if (best) pickup(P, best);
+  else toast('Nothing to pick up here', 0.9);
 }
 
 // ---------- bots
@@ -1492,6 +1526,7 @@ function setText(id, v) {
   if (el.textContent !== String(v)) el.textContent = v;
 }
 function updateHud(dt) {
+  $('keys').style.display = state === 'playing' && !touchUI ? 'block' : 'none';
   if (state === 'playing' || state === 'paused' || state === 'ended') {
     const P = entities[0];
     setText('alive', aliveCount() + ' alive');
@@ -1593,6 +1628,7 @@ function bindInput() {
       if (ev.code === 'KeyG') grenReq = true;
       if (ev.code === 'KeyF') scopeReq = true;
       if (ev.code === 'KeyC') crouchReq = true;
+      if (ev.code === 'KeyE') pickReq = true;
     }
     if (ev.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   });
@@ -1614,13 +1650,13 @@ function bindInput() {
     }
     if (state !== 'playing') return;
     if (ev.target.closest && ev.target.closest('.tbtn')) return;
-    if (ev.clientX < window.innerWidth * 0.5 && stick.id === null) {
-      stick.id = ev.pointerId; stick.ox = ev.clientX; stick.oy = ev.clientY; stick.x = 0; stick.y = 0;
-      const s = $('stick');
-      s.style.display = 'block';
-      s.style.left = ev.clientX + 'px';
-      s.style.top = ev.clientY + 'px';
-      $('knob').style.left = '35px'; $('knob').style.top = '35px';
+    if (ev.clientX < window.innerWidth * 0.5) {
+      // the stick is a fixed ring: a press starts it only near the ring, and the ring centre is its zero
+      const r = $('stick').getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (stick.id === null && Math.hypot(ev.clientX - cx, ev.clientY - cy) < 110) {
+        stick.id = ev.pointerId; stick.ox = cx; stick.oy = cy; stick.x = 0; stick.y = 0;
+      }
     } else if (look.id === null) {
       look.id = ev.pointerId; look.px = ev.clientX; look.py = ev.clientY;
     }
@@ -1629,15 +1665,15 @@ function bindInput() {
     if (ev.pointerType === 'mouse') {
       if (document.pointerLockElement || dragLook) {
         const zs = entities[0].scoped ? 0.5 : 1;   // slower aim while looking down the scope
-        camYaw -= ev.movementX * 0.0022 * zs;
-        camPitch = clamp(camPitch + ev.movementY * 0.0018 * zs, -0.2, 0.7);
+        camYaw -= ev.movementX * 0.0022 * zs * sens;
+        camPitch = clamp(camPitch + ev.movementY * 0.0018 * zs * sens, -0.2, 0.7);
       }
       return;
     }
     if (ev.pointerId === look.id) {
       const zs = entities[0].scoped ? 0.5 : 1;
-      camYaw -= (ev.clientX - look.px) * 0.005 * zs;
-      camPitch = clamp(camPitch + (ev.clientY - look.py) * 0.004 * zs, -0.2, 0.7);
+      camYaw -= (ev.clientX - look.px) * 0.005 * zs * sens;
+      camPitch = clamp(camPitch + (ev.clientY - look.py) * 0.004 * zs * sens, -0.2, 0.7);
       look.px = ev.clientX; look.py = ev.clientY;
     } else if (ev.pointerId === stick.id) {
       const dx = ev.clientX - stick.ox, dy = ev.clientY - stick.oy;
@@ -1645,8 +1681,7 @@ function bindInput() {
       const k = Math.min(1, len / 50);
       stick.x = (dx / len) * k;
       stick.y = (dy / len) * k;
-      $('knob').style.left = 35 + stick.x * 40 + 'px';
-      $('knob').style.top = 35 + stick.y * 40 + 'px';
+      $('knob').style.transform = `translate(${stick.x * 45}px, ${stick.y * 45}px)`;
     }
   });
   const endPtr = (ev) => {
@@ -1654,7 +1689,7 @@ function bindInput() {
     if (ev.pointerId === look.id) look.id = null;
     if (ev.pointerId === stick.id) {
       stick.id = null; stick.x = 0; stick.y = 0;
-      $('stick').style.display = 'none';
+      $('knob').style.transform = '';
     }
   };
   window.addEventListener('pointerup', endPtr);
@@ -1711,6 +1746,24 @@ function bindInput() {
   }
   refreshPicks();
   $('bestmenu').textContent = 'Best score: ' + bestScore;
+  const sensIn = $('sens');
+  sensIn.value = Math.round(sens * 100);
+  const showSens = () => { $('sensv').textContent = sensIn.value + '%'; };
+  showSens();
+  sensIn.addEventListener('input', () => {
+    sens = +sensIn.value / 100;
+    localStorage.setItem('arena-sens', sensIn.value);
+    showSens();
+  });
+  const aimBtn = $('aimbtn');
+  const showAim = () => { aimBtn.textContent = aimAssist ? 'On' : 'Off'; };
+  showAim();
+  aimBtn.addEventListener('click', () => {
+    click();
+    aimAssist = !aimAssist;
+    localStorage.setItem('arena-aim', aimAssist ? 'on' : 'off');
+    showAim();
+  });
 }
 function refreshPicks() {
   [...$('skins').children].forEach((b, k) => b.classList.toggle('on', k === playerSkin));
