@@ -1,6 +1,10 @@
 // Arena Royale service worker: caches the whole game so repeat loads and
-// offline play are fast. Bump CACHE when any file changes.
-const CACHE = 'arena-royale-v1';
+// offline play are fast.
+// Bump CACHE (and the version number) on every release that changes a file in
+// FILES or any code file. Old caches are deleted on activate.
+// Code and pages (html, js, css) are network-first so a new release reaches
+// players right away; models, sounds and vendor files are cache-first.
+const CACHE = 'arena-royale-v2';
 
 const FILES = [
   './',
@@ -67,19 +71,45 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+function isCode(url) {
+  return url.pathname === '/' || /\.(html?|js|css)$/.test(url.pathname) || url.pathname.endsWith('/');
+}
+
+function networkFirst(req) {
+  return fetch(req).then(function (res) {
+    if (res && res.ok && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+    }
+    return res;
+  }).catch(function () {
+    return caches.match(req).then(function (hit) {
+      if (hit) return hit;
+      throw new Error('offline and not cached');
+    });
+  });
+}
+
+function cacheFirst(req) {
+  return caches.match(req).then(function (hit) {
+    if (hit) return hit;
+    return fetch(req).then(function (res) {
+      if (res && res.ok && res.type === 'basic') {
+        const copy = res.clone();
+        caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
+      }
+      return res;
+    });
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  event.respondWith(
-    caches.match(req).then(function (hit) {
-      if (hit) return hit;
-      return fetch(req).then(function (res) {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(req, copy); });
-        }
-        return res;
-      });
-    })
-  );
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate' || isCode(url)) {
+    event.respondWith(networkFirst(req));
+  } else {
+    event.respondWith(cacheFirst(req));
+  }
 });
