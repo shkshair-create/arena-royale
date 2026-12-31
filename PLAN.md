@@ -1,0 +1,54 @@
+# Arena Royale - Phase 1 plan
+
+## What it is
+A small battle royale that runs in the browser. You play a third-person soldier
+on a compact island (about 400 m across) against 15-20 bots. Last one standing wins.
+Only the player and bots play. There is no server and no login.
+
+## Art style (one style only)
+Flat, toon-lit low-poly. Every character, prop, building and gun uses the same
+look: solid colours, no photo textures, small or no image files.
+
+Why this style:
+- Characters come first. One rigged humanoid family with all the clips we need
+  (idle, walk, run, jump, crouch, shoot, death, punch, kick, attack) keeps the
+  cast consistent.
+- Props and buildings are from the same publisher and the same look, so the
+  island does not look like a mix of sources.
+- Tiny files: the hero with all clips is about 0.55 MB, and props are 5-20 KB each.
+  Fast first load on a phone.
+
+## Chosen assets (all CC0 or public domain)
+| Use | Source | Files |
+|---|---|---|
+| Soldier character and clips | Kenney, Animated Characters Protagonists 1.2 (CC0) | `docs/assets/models/hero.glb` (mesh plus 10 clips merged) |
+| Trees, rocks, bushes, logs, fences, tent | Kenney, Nature Kit 2.1 (CC0) | `docs/assets/models/*.glb` (nature files) |
+| Houses, trees, fence | Kenney, City Kit Suburban 2.0 (CC0) | `docs/assets/models/building-*.glb`, `tree-*.glb`, `fence-1x3.glb` |
+| Footsteps | TinyWorlds, "Different Steps on Wood, Stone, Leaves, Gravel and Mud" (OpenGameArt, CC0) | `docs/assets/sounds/*.ogg` |
+| Menu and UI clicks | Kenney, Interface Sounds (CC0) | `docs/assets/sounds/*.wav` |
+| Guns, muzzle flash, gunshots, hits, explosions | Built in code (simple low-poly shapes and synthesised sound) | no files |
+| Three.js r160 | three.js project (MIT) | `docs/vendor/three/` |
+
+Not used, on purpose: the realistic PBR texture packs, the KayKit and Quaternius
+sets (different style), the Kenney Mini Characters (not animated, different look),
+anything noncommercial, and anything under AGPL.
+
+## Gaps and how they are filled
+- No CC0 gun model in the same look was found in the sources checked, so the
+  guns are simple self-built low-poly shapes in the same flat colours.
+- Gunshot and explosion sounds are synthesised in the browser (no file).
+
+## Credits
+- Kenney (kenney.nl): Animated Characters, Nature Kit, City Kit Suburban,
+  Interface Sounds. All CC0. Licence copies are in `docs/assets/`.
+- TinyWorlds, OpenGameArt: Different Steps (CC0).
+- three.js (MIT), vendored locally in `docs/vendor/three/`.
+
+## How the site is laid out
+- `docs/` is the GitHub Pages folder (branch main, folder /docs).
+- `docs/index.html` loads the game, `docs/game.js` holds the logic,
+  `docs/sw.js` caches files for fast repeat loads and offline play.
+- No CDN. Everything the game needs is in this repo.
+
+## Phase 2 (not in this phase)
+Detailed in the final report.
