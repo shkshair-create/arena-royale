@@ -53,8 +53,9 @@ function loadOutfit() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem('arena-outfit') || '{}') || {}; } catch (err) { o = {}; }
   const pick = (k, n) => (Number.isInteger(o[k]) && o[k] >= 0 && o[k] < n ? o[k] : 0);
+  const char = pick('char', CHARS.length);
   return {
-    body: pick('body', BODY_LIST.length), look: pick('look', LOOK_LIST.length), hat: pick('hat', HAT_LIST.length),
+    char, body: CHARS[char].body, look: CHARS[char].look, hat: pick('hat', HAT_LIST.length),
     hatc: pick('hatc', SKINS.length), bag: pick('bag', 2), bagc: pick('bagc', SKINS.length), shades: pick('shades', 2),
   };
 }
@@ -202,6 +203,15 @@ const LOOK_LIST = [
   { name: 'Skater F', file: 'kenney-characters/skins/skater-feminine.png' },
 ];
 const HAT_LIST = ['None', 'Cap', 'Beanie', 'Helmet'];
+// Character cards: each one is a body plus a look, with a short line for fun.
+const CHARS = [
+  { name: 'Rookie', fun: 'Fresh off the bus. Small, quick and a bit nervous.', body: 0, look: 0 },
+  { name: 'Scout', fun: 'Always climbing something. Adventurer kit.', body: 1, look: 1 },
+  { name: 'Bruiser', fun: 'Does not run. Walks in and says hi.', body: 2, look: 2 },
+  { name: 'Skater', fun: 'Rolls in, rolls out. Never sits still.', body: 1, look: 3 },
+  { name: 'Skate Girl', fun: 'Fast feet, faster ideas.', body: 3, look: 4 },
+  { name: 'Plain Joe', fun: 'Nothing fancy. Just here to win.', body: 2, look: 0 },
+];
 const bodyScale = [];          // per body: scale that makes it HERO_H tall
 const lookTex = [];            // per look: texture or null
 const EXTRA_LOADS = BODY_LIST.filter((b) => b.file).length + LOOK_LIST.filter((l) => l.file).length;
@@ -274,6 +284,8 @@ function initAudio() {
     actx.decodeAudioData(buf.slice(0)).then((b) => { decoded[k] = b; }).catch(() => {});
   }
 }
+// Button click sound for the menu handlers that live outside bindInput (characters, dress, tabs).
+function click() { playFile('click', 0.4); }
 function playFile(key, vol = 0.5, rate = 1) {
   if (!actx || !decoded[key] || !soundOn) return;
   const s = actx.createBufferSource();
@@ -507,6 +519,7 @@ function buildMap() {
 let zoneRing = null, zoneWall = null;
 
 // ---------- loot
+const BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xffc53d, transparent: true, opacity: 0.6, depthWrite: false });
 function lootMesh(type, kind) {
   const g = new THREE.Group();
   const add = (w, h, d, mat, x, y, z) => {
@@ -522,6 +535,12 @@ function lootMesh(type, kind) {
     gun.rotation.y = Math.PI / 2;
     gun.scale.setScalar(0.8);
     g.add(gun);
+    // yellow marker beam so new players can see where the guns are (hidden later in the match)
+    const beam = new THREE.Mesh(BOX, BEAM_MAT);
+    beam.scale.set(0.1, 3.4, 0.1);
+    beam.position.set(0, 1.7, 0);
+    g.add(beam);
+    g.userData.beam = beam;
   } else if (type === 'ammo') {
     const mat = kind === 'heavy' ? lootMat.yellow : kind === 'shell' ? lootMat.orange : lootMat.olive;
     add(0.5, 0.3, 0.36, mat, 0, 0, 0);
@@ -1735,6 +1754,7 @@ function updateHud(dt) {
     setText('healb', P.meds);
     $('reload').classList.toggle('busy', P.reloadT > 0);
     if (P.reloadT > 0) $('rc').style.strokeDashoffset = String(100 * P.reloadT / w.reload);
+    if (state === 'playing') updateGuide(P, dt);
     const near = nearestGrab(P);
     const pb = $('pickbtn');
     pb.classList.toggle('hidden', !near);
@@ -1761,6 +1781,76 @@ function updateHud(dt) {
     drawMiniAccum += dt;
     if (drawMiniAccum > 0.2) { drawMiniAccum = 0; drawMini(); }
   }
+}
+// Guide for new players: one hint line, a yellow arrow to the target, and the gun markers early on.
+const GUN_KEYS = ['smg', 'rifle', 'shotgun', 'sniper'];
+function nearestLooseGun(P) {
+  let best = null, bd = Infinity;
+  for (const it of loots) {
+    if (it.taken || !WEAPONS[it.type] || it.type === 'pistol') continue;
+    if (P.w[it.type] && P.w[it.type].owned) continue;
+    const d = Math.hypot(it.x - P.x, it.z - P.z);
+    if (d < bd) { bd = d; best = it; }
+  }
+  return best ? { it: best, d: bd } : null;
+}
+function updateGuide(P, dt) {
+  const hasGun = GUN_KEYS.some((k) => P.w[k] && P.w[k].owned);
+  const early = matchT < 90;
+  for (const it of loots) {
+    if (it.obj.userData.beam) it.obj.userData.beam.visible = !it.taken && (early || !hasGun);
+  }
+  const outside = P.alive && Math.hypot(P.x, P.z) > zoneR(matchT);
+  const near = P.alive ? nearestGrab(P) : null;
+  let hint = '', target = null;
+  if (outside) { hint = 'You are outside the zone - run to the circle!'; target = { x: 0, z: 0 }; }
+  else if (near) { hint = touchUI ? 'Tap PICK UP to take it' : 'Tap PICK UP (or press E) to take it'; }
+  else if (!hasGun && P.alive) {
+    hint = 'Find a gun - go to the yellow markers';
+    const g = nearestLooseGun(P);
+    if (g && g.d > 6) target = g.it;
+  }
+  const hEl = $('hint');
+  if (hEl.textContent !== hint) hEl.textContent = hint;
+  hEl.classList.toggle('hidden', !hint);
+  const nEl = $('navarr');
+  if (target) {
+    const dx = target.x - P.x, dz = target.z - P.z;
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+    const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) * 180 / Math.PI;
+    nEl.style.transform = 'rotate(' + ang.toFixed(1) + 'deg)';
+    nEl.style.opacity = '1';
+  } else nEl.style.opacity = '0';
+}
+// First-run tutorial: skippable cards, shown once before the first drop, and again from HOW TO PLAY.
+const TUT = [
+  ['Move', 'Use WASD, or the ring on the left of the screen on a phone.'],
+  ['Look', 'Move the mouse to look around. On a phone, drag on the right side.'],
+  ['Fire', 'Click, or tap FIRE, to shoot. The ammo count is on the gun slot at the bottom right.'],
+  ['Swap guns', 'Press 1 to 5, or tap a gun slot, to swap guns.'],
+  ['Pick up', 'Walk up to a gun, then tap PICK UP or press E. Walking over a gun does not take it.'],
+  ['Stay in the safe circle', 'The blue ring shrinks. Outside it the zone hurts you, so run back in.'],
+  ['Last one alive wins', 'Find a gun, stay alive and be the last one standing. Good luck!'],
+];
+let tutStep = 0, tutAfter = null;
+function renderTut() {
+  const [title, body] = TUT[tutStep];
+  setText('tutn', (tutStep + 1) + ' of ' + TUT.length);
+  setText('tuttitle', title);
+  setText('tuttext', body);
+  setText('tutnext', tutStep === TUT.length - 1 ? 'GOT IT' : 'NEXT');
+}
+function openTutorial(after) {
+  tutStep = 0; tutAfter = after || null;
+  renderTut();
+  $('tut').classList.remove('hidden');
+}
+function closeTutorial() {
+  $('tut').classList.add('hidden');
+  localStorage.setItem('arena-tut', '1');
+  const f = tutAfter; tutAfter = null;
+  if (f) f();
 }
 // Scope: the sniper zooms the camera in while the player holds the scope on.
 function updateScope(dt) {
@@ -1912,8 +2002,11 @@ function bindInput() {
 
   const click = () => playFile('click', 0.4);
   $('pickbtn').addEventListener('click', () => { click(); if (state === 'playing') grabNearest(entities[0]); });
-  $('play').addEventListener('click', () => { click(); startWithCountdown(); });
+  $('play').addEventListener('click', () => { click(); firstStart(); });
   $('again').addEventListener('click', () => { click(); startWithCountdown(); });
+  $('tutnext').addEventListener('click', () => { click(); if (tutStep >= TUT.length - 1) closeTutorial(); else { tutStep++; renderTut(); } });
+  $('tutskip').addEventListener('click', () => { click(); closeTutorial(); });
+  $('tutagain').addEventListener('click', () => { click(); openTutorial(null); });
   $('lobbybtn').addEventListener('click', () => { click(); backToLobby(); });
   $('quitbtn').addEventListener('click', () => { click(); backToLobby(); });
   $('resume').addEventListener('click', () => { click(); resume(); });
@@ -1940,16 +2033,15 @@ function bindInput() {
     $('skins').appendChild(b);
   });
   // characters and dress
-  buildOptRow('bodies', BODY_LIST.map((b) => b.name), 'body');
-  buildOptRow('looks', LOOK_LIST.map((l) => l.name), 'look');
+  buildCharCards();
   buildOptRow('hats', HAT_LIST, 'hat');
   buildOptRow('hatcs', SKINS.map((c) => c.name), 'hatc', true);
   buildOptRow('bags', ['None', 'Backpack'], 'bag');
   buildOptRow('bagcs', SKINS.map((c) => c.name), 'bagc', true);
   buildOptRow('shades', ['Off', 'On'], 'shades');
   const rn = (n) => Math.floor(Math.random() * n);
-  $('rchars').addEventListener('click', () => { click(); setOutfit({ body: rn(BODY_LIST.length), look: rn(LOOK_LIST.length) }); });
-  $('zchars').addEventListener('click', () => { click(); setOutfit({ body: 0, look: 0 }); });
+  $('rchars').addEventListener('click', () => { click(); setOutfit({ char: rn(CHARS.length) }); });
+  $('zchars').addEventListener('click', () => { click(); setOutfit({ char: 0 }); });
   $('rdress').addEventListener('click', () => { click(); setOutfit({ hat: rn(HAT_LIST.length), hatc: rn(SKINS.length), bag: rn(2), bagc: rn(SKINS.length), shades: rn(2) }); });
   $('zdress').addEventListener('click', () => { click(); setOutfit({ hat: 0, hatc: 0, bag: 0, bagc: 0, shades: 0 }); });
   for (const b of $('diffs').querySelectorAll('button')) {
@@ -2057,12 +2149,29 @@ function renderPreview(now) {
 // Change part of the player's outfit: updates the saved outfit and the character at once.
 function setOutfit(patch) {
   const old = playerOutfit.body;
+  if (patch.char !== undefined) { patch.body = CHARS[patch.char].body; patch.look = CHARS[patch.char].look; }
   Object.assign(playerOutfit, patch);
   localStorage.setItem('arena-outfit', JSON.stringify(playerOutfit));
   const P = entities[0];
   if (playerOutfit.body !== old) buildRig(P, playerOutfit.body);
   applyOutfit(P, playerOutfit);
   refreshOutfitPicks();
+}
+function buildCharCards() {
+  const box = $('charcards');
+  box.dataset.key = 'char';
+  box.innerHTML = '';
+  CHARS.forEach((c, k) => {
+    const b = document.createElement('button');
+    b.className = 'charc';
+    b.dataset.k = String(k);
+    b.setAttribute('aria-label', c.name + ': ' + c.fun);
+    b.innerHTML = '<b></b><small></small>';
+    b.querySelector('b').textContent = c.name;
+    b.querySelector('small').textContent = c.fun;
+    b.addEventListener('click', () => { click(); setOutfit({ char: k }); });
+    box.appendChild(b);
+  });
 }
 function buildOptRow(boxId, items, key, swatch) {
   const box = $(boxId);
@@ -2106,6 +2215,11 @@ function renderStats() {
   const g = (k) => (+localStorage.getItem(k) || 0);
   $('stats').innerHTML = 'Best score: <b>' + g('arena-best') + '</b><br>Matches played: <b>' + g('arena-matches') +
     '</b><br>Wins: <b>' + g('arena-wins') + '</b><br>Total kills: <b>' + g('arena-kills') + '</b>';
+}
+function firstStart() {
+  if (counting || state === 'playing') return;
+  if (localStorage.getItem('arena-tut') !== '1') openTutorial(() => startWithCountdown());
+  else startWithCountdown();
 }
 function startWithCountdown() {
   if (counting || state === 'playing') return;

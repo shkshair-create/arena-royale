@@ -58,7 +58,22 @@ anything noncommercial, and anything under AGPL.
   (C or CROUCH on touch: slower, lower target), round summary (kills, survival
   time, place), best score saved on the device.
 
+## Phase 3 - easy to learn and play (this release)
+- Lobby tabs: Lobby, Characters, Dress, Weapons, Settings, Stats, How to play.
+- Controls: left stick ring on touch, look speed and aim assist in Settings,
+  weapon bar with five gun slots, PICK UP, HEAL, big FIRE / JUMP / CROUCH / GRENADE / RELOAD / SCOPE.
+- Characters: six cards (each is one of the four CC0 bodies with a look skin).
+  Dress: hat, hat colour, backpack, backpack colour, shades, with live preview.
+  Random and Reset on both tabs. Saved on the device and used in the match.
+  Bots get a random look and dress each match.
+- Guide: first START shows seven skippable tutorial cards once (remembered on the device),
+  replay from HOW TO PLAY. Hint line under the crosshair ("Find a gun - go to the
+  yellow markers", "You are outside the zone - run to the circle!", "Tap PICK UP ...").
+  Yellow beams mark the guns on the map (hidden once you have a gun, after 90 s).
+  An arrow points to the nearest gun early on, and to the zone centre when outside the ring.
+
 ## Not done yet
+- Real phone touch feel and frame rate: checked in headless QA only.
 - Map: enterable buildings with loot, a bigger zone or a river and bridge.
 - A drivable jeep.
 - Footstep and gunshot audio beyond the current set.

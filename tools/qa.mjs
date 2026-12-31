@@ -81,9 +81,16 @@ function watch(page, tag) {
 }
 
 async function bootPage(opts = {}) {
-  const page = await browser.newPage();
+  // a fresh device (no saved flags) gets its own isolated context; other pages share one profile
+  let page;
+  if (opts.tutorial) {
+    const ctx = await (browser.createBrowserContext ? browser.createBrowserContext() : browser.createIncognitoBrowserContext());
+    page = await ctx.newPage();
+  } else page = await browser.newPage();
   watch(page, opts.tag || 'desktop');
   await page.setViewport(opts.viewport || { width: 1280, height: 720 });
+  // the tutorial is shown once per device: skip it in the normal runs unless the run tests it
+  if (!opts.tutorial) await page.evaluateOnNewDocument(() => localStorage.setItem('arena-tut', '1'));
   await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
   return page;
@@ -383,6 +390,12 @@ try {
   const swCount = await ev(meta, () => document.querySelectorAll('#skins .sw').length);
   check('colour picker: 8 swatches, choice applies and saves', swCount === 8 && sk.skinIndex === 3 && sk.skin === 0x7bd34e && skinSaved === '3',
     `swatches ${swCount}, skin ${sk.skin.toString(16)}, saved ${skinSaved}`);
+  const cardCount = await ev(meta, () => document.querySelectorAll('#charcards .charc').length);
+  await ev(meta, () => document.querySelectorAll('#charcards .charc')[2].click());
+  const cardSaved = await ev(meta, () => JSON.parse(localStorage.getItem('arena-outfit') || '{}').char);
+  const cardOn = await ev(meta, () => [...document.querySelectorAll('#charcards .charc')].map((b, i) => (b.classList.contains('on') ? i : -1)).filter((i) => i >= 0).join(','));
+  check('character cards: 6 cards, pick saves and is highlighted', cardCount === 6 && cardSaved === 2 && cardOn === '2', `cards ${cardCount}, saved ${cardSaved}, on ${cardOn}`);
+  await ev(meta, () => document.getElementById('zchars').click());
   await wait(300);
   await meta.screenshot({ path: path.join(outDir, '11-menu-picks.png') });
 
@@ -483,6 +496,7 @@ try {
   const phone = await browser.newPage();
   watch(phone, 'phone');
   await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await phone.evaluateOnNewDocument(() => localStorage.setItem('arena-tut', '1'));
   await phone.goto(base, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await phone.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
   await wait(800);
@@ -601,6 +615,48 @@ try {
   await ev(phone, () => window.__arena.advance(0.3));
   await phone.screenshot({ path: path.join(outDir, '18-phone-portrait-play.png') });
   await ev(phone, () => window.__arena.god(false));
+
+  // ---------- first-run tutorial (fresh device), guide hints and HOW TO PLAY replay
+  const tp = await bootPage({ tag: 'tutorial', tutorial: true });
+  await tap(tp, 'play');
+  await wait(300);
+  const tutCount = await ev(tp, () => document.getElementById('tutn').textContent);
+  const tutShown = await ev(tp, () => !document.getElementById('tut').classList.contains('hidden'));
+  check('first START shows the tutorial cards', tutShown && tutCount === '1 of 7', `shown ${tutShown}, ${tutCount}`);
+  await tp.screenshot({ path: path.join(outDir, '19-tutorial.png') });
+  check('tutorial waits before the drop', (await stats(tp)).state === 'menu');
+  await tap(tp, 'tutskip');
+  await tp.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  const flagSaved = await ev(tp, () => localStorage.getItem('arena-tut'));
+  const tutGone = await ev(tp, () => document.getElementById('tut').classList.contains('hidden'));
+  check('SKIP starts the match and is remembered', flagSaved === '1' && tutGone, `flag ${flagSaved}`);
+  await ev(tp, () => window.__arena.freeze(true));
+  await ev(tp, () => window.__arena.god(true));
+  await ev(tp, () => window.__arena.advance(0.3));
+  const hintText = () => ev(tp, () => { const h = document.getElementById('hint'); return h.classList.contains('hidden') ? '' : h.textContent; });
+  const hint1 = await hintText();
+  check('hint line says to find a gun at the start', /Find a gun/.test(hint1), `"${hint1}"`);
+  await ev(tp, () => { window.__arena.setMatchT(230); window.__arena.placePlayer(60, 0); });
+  await ev(tp, () => window.__arena.advance(0.3));
+  const hint2 = await hintText();
+  const navOpacity = await ev(tp, () => getComputedStyle(document.getElementById('navarr')).opacity);
+  check('outside the ring: run-to-circle hint and arrow', /outside the zone/.test(hint2) && Number(navOpacity) > 0.5, `"${hint2}", arrow ${navOpacity}`);
+  await tp.screenshot({ path: path.join(outDir, '20-outside-hint.png') });
+  await ev(tp, () => { window.__arena.placePlayer(0, 0); window.__arena.setMatchT(80); });
+  await tp.keyboard.press('Escape');
+  await wait(200);
+  await tap(tp, 'quitbtn');
+  await wait(300);
+  await tap(tp, 'tb-how');
+  await tap(tp, 'tutagain');
+  await wait(200);
+  const replayN = await ev(tp, () => document.getElementById('tutn').textContent);
+  const replayShown = await ev(tp, () => !document.getElementById('tut').classList.contains('hidden'));
+  check('HOW TO PLAY shows the tutorial again', replayN === '1 of 7' && replayShown, replayN);
+  for (let i = 0; i < 7; i++) await tap(tp, 'tutnext');
+  const replayClosed = await ev(tp, () => document.getElementById('tut').classList.contains('hidden'));
+  check('the cards close after GOT IT', replayClosed && (await stats(tp)).state === 'menu');
+  await tp.close();
 
   closing = true;
   await page.close();
