@@ -59,6 +59,8 @@ scene.add(world);
 
 let quality = localStorage.getItem('arena-gfx') || (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
 const coarse = matchMedia('(pointer: coarse)').matches;
+const touchUI = coarse || navigator.maxTouchPoints > 0;
+const dbg = { shots: 0, playerShots: 0, hits: 0, god: false, frozen: false, cam: null };
 
 function applyQuality() {
   const low = quality === 'low';
@@ -708,6 +710,8 @@ function tryFire(e, origin, dir, spread) {
   if (!e.alive || e.reloadT > 0 || e.fireCd > 0) return false;
   if (st.mag <= 0) { startReload(e); return false; }
   st.mag--;
+  dbg.shots++;
+  if (e.isPlayer) dbg.playerShots++;
   e.fireCd = w.rate;
   e.shootT = 0.35;
   const d = perturb(dir, spread);
@@ -729,6 +733,7 @@ function tryFire(e, origin, dir, spread) {
     sp.scale.setScalar(0.18);
     fxAdd(sp, 0.12);
     if (e.isPlayer) { crossT = 0.18; tone(900, 500, 0.08, 'square', 0.07); }
+    dbg.hits++;
     applyDamage(tr.ent, w.dmg, e);
   } else if (tr.t < w.range) {
     const sp = new THREE.Mesh(SPH, sparkMat);
@@ -752,6 +757,7 @@ function finishReload(e) {
 }
 function applyDamage(t, dmg, src) {
   if (!t.alive) return;
+  if (t.isPlayer && dbg.god) return;
   let rem = dmg;
   if (t.armour > 0) {
     const a = Math.min(t.armour, dmg * 0.5);
@@ -1003,7 +1009,7 @@ function pickup(e, it) {
   }
   if (e.isPlayer) {
     const names = { rifle: 'Rifle', ammo: 'Ammo', medkit: 'Medkit', armour: 'Armour' };
-    toast((it.type === 'rifle' && e.w.rifle && e.wpn === 'rifle' ? 'Picked up ' : 'Picked up ') + names[it.type], 1.2);
+    toast('Picked up ' + names[it.type], 1.2);
     playFile('ok', 0.5);
   }
 }
@@ -1057,7 +1063,7 @@ function startMatch() {
   $('end').classList.add('hidden');
   $('pause').classList.add('hidden');
   $('hud').classList.remove('hidden');
-  if (coarse) $('touch').style.display = 'block';
+  if (touchUI) $('touch').style.display = 'block';
   toast('Drop in and loot up!', 2.2);
   lockPointer();
 }
@@ -1141,7 +1147,7 @@ function updateHud(dt) {
     setText('alive', aliveCount() + ' alive');
     setText('kills', 'Kills ' + P.kills);
     setText('zonet', zoneText());
-    $('zonet').classList.toggle('warn', zoneR(matchT) < zoneR(matchT - 0.001) - 0.0001);
+    $('zonet').classList.toggle('warn', ZONE.some((p) => matchT >= p.at && matchT < p.at + p.dur));
     $('hpbar').style.width = clamp(P.hp, 0, 100) + '%';
     setText('hpnum', Math.max(0, Math.round(P.hp)));
     $('armbar').style.width = clamp(P.armour, 0, 100) + '%';
@@ -1204,7 +1210,7 @@ function bindInput() {
     keys[ev.code] = true;
     if (ev.code === 'Space') { ev.preventDefault(); if (!ev.repeat) jumpReq = true; }
     if (ev.code === 'KeyR' && !ev.repeat) reloadReq = true;
-    if (ev.code === 'Escape' && state === 'playing') pause();
+    if (ev.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   });
   window.addEventListener('keyup', (ev) => { keys[ev.code] = false; });
   window.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -1294,9 +1300,9 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
   lastT = now;
-  if (state === 'playing') step(dt);
+  if (state === 'playing' && !dbg.frozen) step(dt);
   camUpdate();
-  for (const e of entities) animateEntity(e, dt);
+  for (const e of entities) animateEntity(e, dbg.frozen ? 0 : dt);
   fxUpdate(dt);
   for (const it of loots) if (!it.taken) it.obj.position.y = 0.25 + Math.sin(now * 0.003 + it.ph) * 0.05, it.obj.rotation.y += dt * 1.5;
   if (zoneRing) {
@@ -1313,6 +1319,7 @@ function frame(now) {
   sun.target.position.set(focusX, 0, focusZ);
   sun.target.updateMatrixWorld();
   updateHud(dt);
+  if (dbg.cam) { camera.position.fromArray(dbg.cam.pos); camera.lookAt(...dbg.cam.at); }
   renderer.render(scene, camera);
 }
 
@@ -1330,7 +1337,7 @@ async function boot() {
   setupLineup();
   bindInput();
   applyQuality();
-  if (coarse) $('touch').style.display = 'none';
+  if (touchUI) $('touch').style.display = 'none';
   state = 'menu';
   $('loading').classList.add('hidden');
   $('menu').classList.remove('hidden');
@@ -1338,21 +1345,61 @@ async function boot() {
 }
 
 // Debug hook used by the automated checks (no effect on play).
+function dbgStep(sec) {
+  const dt = 1 / 30;
+  const n = Math.max(1, Math.round(sec * 30));
+  for (let i = 0; i < n; i++) {
+    if (state === 'playing') step(dt);
+    camUpdate();
+    for (const e of entities) animateEntity(e, dt);
+    fxUpdate(dt);
+  }
+  updateHud(0);
+  if (dbg.cam) { camera.position.fromArray(dbg.cam.pos); camera.lookAt(...dbg.cam.at); } else camPlace();
+  renderer.render(scene, camera);
+}
 window.__arena = {
   get state() { return state; },
   start: () => startMatch(),
   quality: (q) => { quality = q; localStorage.setItem('arena-gfx', q); applyQuality(); },
-  stats: () => ({
-    alive: aliveCount(),
-    obstacles: obstacles.length,
-    loot: loots.length,
-    heroScale,
-    player: { x: entities[0].x, z: entities[0].z, hp: entities[0].hp, wpn: entities[0].wpn, mag: entities[0].w[entities[0].wpn].mag },
-  }),
+  stats: () => {
+    const P = entities[0];
+    const bots = entities.slice(1);
+    return {
+      alive: aliveCount(),
+      obstacles: obstacles.length,
+      loot: loots.filter((it) => !it.taken).length,
+      heroScale,
+      matchT,
+      zoneR: zoneR(matchT),
+      outsideZone: Math.hypot(P.x, P.z) > zoneR(matchT),
+      player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.w[P.wpn].res, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), rifleVisible: P.gunRoot.userData.rifle.visible, pistolVisible: P.gunRoot.userData.pistol.visible },
+      bots: { alive: bots.filter((e) => e.alive).length, moving: bots.filter((e) => e.alive && e.spd > 0.4).length, shooting: bots.filter((e) => e.alive && e.shootT > 0).length, anims: [...new Set(bots.filter((e) => e.alive).map((e) => e.curName))] },
+      dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits },
+      state,
+    };
+  },
   setCamera: (yaw, pitch) => { camYaw = yaw; camPitch = pitch; },
   placePlayer: (x, z) => { entities[0].x = x; entities[0].z = z; },
+  placeEntity: (i, x, z) => { entities[i].x = x; entities[i].z = z; },
   shoot: (on) => { mouseFire = !!on; },
-  debugCam: null,
+  advance: (sec) => dbgStep(sec),
+  freeze: (on) => { dbg.frozen = !!on; },
+  god: (on) => { dbg.god = !!on; },
+  setMatchT: (t) => { matchT = t; },
+  moveLootToPlayer: (type) => {
+    const P = entities[0];
+    const it = loots.find((l) => !l.taken && (!type || l.type === type));
+    if (!it) return -1;
+    it.x = P.x; it.z = P.z; it.obj.position.x = P.x; it.obj.position.z = P.z;
+    return loots.indexOf(it);
+  },
+  firstAliveBot: () => { const b = entities.findIndex((e, i) => i > 0 && e.alive); return b; },
+  lootTaken: (i) => !!(loots[i] && loots[i].taken),
+  killBot: (i) => kill(entities[i], entities[0]),
+  hurt: (i, dmg) => applyDamage(entities[i], dmg, entities[0]),
+  camAt: (pos, at) => { dbg.cam = pos ? { pos, at } : null; },
+  tap: (id) => { const el = $(id); if (el) el.click(); return !!el; },
 };
 
 boot();
