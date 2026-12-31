@@ -35,6 +35,7 @@ const FILES = [
   './assets/models/tree_palmTall.glb',
   './assets/models/tree_pineRoundA.glb',
   './assets/models/tree_pineTallA.glb',
+  './assets/models/Textures/colormap.png',
   './assets/sounds/wood01.ogg',
   './assets/sounds/stone01.ogg',
   './assets/sounds/gravel.ogg',
