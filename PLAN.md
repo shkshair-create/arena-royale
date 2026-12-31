@@ -66,6 +66,8 @@ anything noncommercial, and anything under AGPL.
 ## Credits
 - Kenney (kenney.nl): Animated Characters, Nature Kit, City Kit Suburban,
   Interface Sounds. All CC0. Licence copies are in `docs/assets/`.
+  Extra character bodies (4) and clothing skins (4) in `docs/assets/models/kenney-characters/`
+  (CC0, see the LICENSE.txt there).
 - TinyWorlds, OpenGameArt: Different Steps (CC0).
 - three.js (MIT), vendored locally in `docs/vendor/three/`.
 

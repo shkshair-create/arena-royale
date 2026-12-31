@@ -142,6 +142,16 @@
   #skins{display:flex;justify-content:center;gap:7px;flex-wrap:wrap}
   .sw{width:30px;height:30px;border-radius:50%;border:3px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
   .sw.on{border-color:#fff;box-shadow:0 0 0 2px #ffc53d}
+  .opts{display:flex;flex-wrap:wrap;gap:6px}
+  .opts button{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:700;font-size:13px;padding:7px 11px;cursor:pointer}
+  .opts button.on{background:#ff8a1f;color:#1b1204}
+  .opts.cols{gap:7px}
+  .acts{display:flex;gap:8px;justify-content:center;margin-top:12px}
+  .acts button{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:800;font-size:13px;padding:9px 16px;cursor:pointer}
+  #pvbox{height:230px;margin:2px 0 6px;border-radius:14px;background:radial-gradient(circle at 50% 30%,#3c5573,#16202e)}
+  #pvbox.hidden{display:none}
+  #pv{display:block;width:100%;height:100%}
+  .note{font-size:12px;opacity:.75;text-align:center;margin:10px 0 0}
   #bestmenu{font-size:13px;color:#ffc53d;margin:8px 0 0;font-weight:700}
   #stance{color:#9fe870}
   #hitm{position:absolute;left:50%;top:50%;width:0;height:0;display:none}
@@ -212,6 +222,8 @@
     <h1>ARENA ROYALE</h1>
     <nav id="tabs">
       <button id="tb-lobby" data-t="lobby" class="on">LOBBY</button>
+      <button id="tb-chars" data-t="chars">CHARACTERS</button>
+      <button id="tb-dress" data-t="dress">DRESS</button>
       <button id="tb-weapons" data-t="weapons">WEAPONS</button>
       <button id="tb-settings" data-t="settings">SETTINGS</button>
       <button id="tb-stats" data-t="stats">STATS</button>
@@ -224,6 +236,21 @@
       <div class="pick"><span>Your colour</span><div id="skins"></div></div>
       <button class="btn start" id="play">START</button>
       <p id="bestmenu"></p>
+    </div>
+    <div id="pvbox" class="hidden"><canvas id="pv"></canvas></div>
+    <div class="tabp hidden" id="tab-chars">
+      <div class="pick"><span>Body</span><div class="opts" id="bodies"></div></div>
+      <div class="pick"><span>Look</span><div class="opts" id="looks"></div></div>
+      <div class="acts"><button id="rchars">Random</button><button id="zchars">Reset</button></div>
+      <p class="note">Bots get their own random bodies, looks and dress each match.</p>
+    </div>
+    <div class="tabp hidden" id="tab-dress">
+      <div class="pick"><span>Hat</span><div class="opts" id="hats"></div></div>
+      <div class="pick"><span>Hat colour</span><div class="opts cols" id="hatcs"></div></div>
+      <div class="pick"><span>Backpack</span><div class="opts" id="bags"></div></div>
+      <div class="pick"><span>Backpack colour</span><div class="opts cols" id="bagcs"></div></div>
+      <div class="pick"><span>Shades</span><div class="opts" id="shades"></div></div>
+      <div class="acts"><button id="rdress">Random</button><button id="zdress">Reset</button></div>
     </div>
     <div class="tabp hidden" id="tab-weapons"><div id="wlist"></div></div>
     <div class="tabp hidden" id="tab-settings">
@@ -241,6 +268,7 @@
         <b>Shoot</b>: left click or FIRE &nbsp; <b>Reload</b>: R or RELOAD &nbsp; <b>Jump</b>: Space<br>
         <b>Guns</b>: keys 1-5 or the mouse wheel (SWAP on touch) &nbsp; <b>Scope</b>: F on the sniper &nbsp; <b>Grenade</b>: G<br>
         <b>Crouch</b>: C or CROUCH on touch (slower, harder to hit) &nbsp; <b>Pick up</b>: E<br>
+        <b>Characters</b> and <b>Dress</b> tabs: pick a body, a look, a hat, a backpack and shades. Your choice is saved.<br>
         Grab guns, ammo, medkits and armour. Stay inside the blue ring, it shrinks.
       </div>
     </div>

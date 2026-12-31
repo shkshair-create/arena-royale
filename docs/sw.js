@@ -4,7 +4,7 @@
 // FILES or any code file. Old caches are deleted on activate.
 // Code and pages (html, js, css) are network-first so a new release reaches
 // players right away; models, sounds and vendor files are cache-first.
-const CACHE = 'arena-royale-v7';
+const CACHE = 'arena-royale-v8';
 
 const FILES = [
   './',
@@ -15,6 +15,14 @@ const FILES = [
   './vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
   './vendor/three/examples/jsm/utils/SkeletonUtils.js',
   './assets/models/hero.glb',
+  './assets/models/kenney-characters/bodies/character-small.glb',
+  './assets/models/kenney-characters/bodies/character-medium.glb',
+  './assets/models/kenney-characters/bodies/character-large.glb',
+  './assets/models/kenney-characters/bodies/character-feminine.glb',
+  './assets/models/kenney-characters/skins/adventurer.png',
+  './assets/models/kenney-characters/skins/criminal-masculine.png',
+  './assets/models/kenney-characters/skins/skater-masculine.png',
+  './assets/models/kenney-characters/skins/skater-feminine.png',
   './assets/models/building-type-a.glb',
   './assets/models/building-type-b.glb',
   './assets/models/building-type-c.glb',

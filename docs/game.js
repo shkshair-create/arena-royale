@@ -48,6 +48,25 @@ const SKINS = [
 let diff = DIFF[localStorage.getItem('arena-diff')] ? localStorage.getItem('arena-diff') : 'normal';
 let playerSkin = +(localStorage.getItem('arena-skin') || 0);
 if (!(playerSkin >= 0 && playerSkin < SKINS.length)) playerSkin = 0;
+// The player's outfit: body, look, hat (+colour), backpack (+colour), shades. Saved in the browser.
+function loadOutfit() {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem('arena-outfit') || '{}') || {}; } catch (err) { o = {}; }
+  const pick = (k, n) => (Number.isInteger(o[k]) && o[k] >= 0 && o[k] < n ? o[k] : 0);
+  return {
+    body: pick('body', BODY_LIST.length), look: pick('look', LOOK_LIST.length), hat: pick('hat', HAT_LIST.length),
+    hatc: pick('hatc', SKINS.length), bag: pick('bag', 2), bagc: pick('bagc', SKINS.length), shades: pick('shades', 2),
+  };
+}
+let playerOutfit = null;              // set after the character lists below
+let showcaseOn = false;               // lobby Characters / Dress tab: the player is shown big in the preview box
+const previewScene = new THREE.Scene();
+previewScene.add(new THREE.HemisphereLight(0xdff3ff, 0x4a6b2f, 1.9));
+const previewSun = new THREE.DirectionalLight(0xfff1d6, 1.4);
+previewSun.position.set(2, 4, 3);
+previewScene.add(previewSun);
+const previewCam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+let previewR = null, previewSize = '';
 let bestScore = +(localStorage.getItem('arena-best') || 0) || 0;
 let sens = Math.min(2, Math.max(0.4, (+localStorage.getItem('arena-sens') || 100) / 100));   // look sensitivity from the menu slider
 let aimAssist = localStorage.getItem('arena-aim') !== 'off';
@@ -168,12 +187,31 @@ const MODEL_KEYS = [
   'rock_largeA', 'rock_smallA', 'rock_tallA', 'stone_tallA',
   'plant_bush', 'plant_bushLarge', 'log', 'fence_simple', 'tent_smallClosed',
 ];
+// Characters: CC0 Kenney bodies (same 45-joint rig as the hero, so the same clips work) and skin textures.
+const BODY_LIST = [
+  { name: 'Small', key: 'hero' },
+  { name: 'Medium', key: 'body-medium', file: 'kenney-characters/bodies/character-medium.glb' },
+  { name: 'Large', key: 'body-large', file: 'kenney-characters/bodies/character-large.glb' },
+  { name: 'Large F', key: 'body-feminine', file: 'kenney-characters/bodies/character-feminine.glb' },
+];
+const LOOK_LIST = [
+  { name: 'Plain' },
+  { name: 'Adventurer', file: 'kenney-characters/skins/adventurer.png' },
+  { name: 'Criminal', file: 'kenney-characters/skins/criminal-masculine.png' },
+  { name: 'Skater', file: 'kenney-characters/skins/skater-masculine.png' },
+  { name: 'Skater F', file: 'kenney-characters/skins/skater-feminine.png' },
+];
+const HAT_LIST = ['None', 'Cap', 'Beanie', 'Helmet'];
+const bodyScale = [];          // per body: scale that makes it HERO_H tall
+const lookTex = [];            // per look: texture or null
+const EXTRA_LOADS = BODY_LIST.filter((b) => b.file).length + LOOK_LIST.filter((l) => l.file).length;
+playerOutfit = loadOutfit();
 const SOUND_FILES = {
   wood: 'sounds/wood01.ogg', stone: 'sounds/stone01.ogg', gravel: 'sounds/gravel.ogg', leaves: 'sounds/leaves01.ogg',
   click: 'sounds/click_001.wav', ok: 'sounds/confirmation_001.wav', drop: 'sounds/drop_001.wav', err: 'sounds/error_001.wav',
 };
 let loadDone = 0;
-const loadTotal = MODEL_KEYS.length + Object.keys(SOUND_FILES).length;
+const loadTotal = MODEL_KEYS.length + EXTRA_LOADS + Object.keys(SOUND_FILES).length;
 function progress() {
   loadDone++;
   const p = Math.round((100 * loadDone) / loadTotal);
@@ -196,7 +234,26 @@ async function loadAll() {
       return r.arrayBuffer();
     }).then((buf) => { rawSounds[k] = buf; progress(); })
   );
-  await Promise.all([...models, ...sounds]);
+  const bodies = BODY_LIST.filter((b) => b.file).map((b) =>
+    gltfLoader.loadAsync(A + 'models/' + b.file).then((g) => {
+      g.scene.traverse((o) => {
+        if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(toonize) : toonize(o.material);
+      });
+      gltfs[b.key] = g;
+      progress();
+    })
+  );
+  const texLoader = new THREE.TextureLoader();
+  const looks = LOOK_LIST.map((l, k) => {
+    if (!l.file) { lookTex[k] = null; return null; }
+    return texLoader.loadAsync(A + 'models/' + l.file).then((t) => {
+      t.flipY = false;                     // glTF UV convention
+      t.colorSpace = THREE.SRGBColorSpace;
+      lookTex[k] = t;
+      progress();
+    });
+  });
+  await Promise.all([...models, ...bodies, ...looks.filter(Boolean), ...sounds]);
 }
 
 // ---------- audio (synthesised gunshots and tones, CC0 files for steps and UI)
@@ -589,31 +646,90 @@ function setSkin(e, hex) {
   for (const m of e.mats) m.color.copy(m.userData.base).multiply(c);
   e.skinHex = hex;
 }
-function makeEntity(i) {
-  const isP = i === 0;
-  const rig = SkeletonUtils.clone(gltfs.hero.scene);
-  rig.scale.setScalar(heroScale);
+// Body (rig + mixer + materials) for an entity. Rebuilt when the player changes body in the lobby.
+function buildRig(e, bi) {
+  if (e.rig) { e.rig.removeFromParent(); e.mixer.stopAllAction(); }
+  const rig = SkeletonUtils.clone(gltfs[BODY_LIST[bi].key].scene);
+  rig.scale.setScalar(bodyScale[bi]);
   const mats = [];
   rig.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.frustumCulled = false;
       const m = o.material.clone();
-      m.userData.base = o.material.color.clone();   // the model's own colour, before any skin
+      m.userData.plain = o.material.color.clone();   // the model's own colour (plain look)
+      m.userData.base = o.material.color.clone();    // colour before the skin tint
       o.material = m;
       mats.push(m);
     }
   });
-  scene.add(rig);
+  (e.isPlayer && showcaseOn ? previewScene : scene).add(rig);
   const mixer = new THREE.AnimationMixer(rig);
   const actions = {};
   for (const c of gltfs.hero.animations) actions[c.name] = mixer.clipAction(c);
-  const hand = rig.getObjectByName('RightHand') || rig;
+  Object.assign(e, { rig, mixer, actions, cur: null, curName: '', hand: rig.getObjectByName('RightHand') || rig, mats, body: bi, rigS: bodyScale[bi] });
+  e.dress = buildDress(e);
+  setSkin(e, e.skinHex);
+}
+// Accessories are plain shapes on the head and chest bones (scaled so the sizes are in metres).
+const accMats = new Map();
+function accMat(hex) {
+  if (!accMats.has(hex)) accMats.set(hex, new THREE.MeshToonMaterial({ color: hex, gradientMap: gradTex }));
+  return accMats.get(hex);
+}
+function dressPart(parent, geo, p, s, hex) {
+  const m = new THREE.Mesh(geo, accMat(hex));
+  m.position.set(p[0], p[1], p[2]);
+  m.scale.set(s[0], s[1], s[2]);
+  m.castShadow = true;
+  m.visible = false;
+  parent.add(m);
+  return m;
+}
+function buildDress(e) {
+  const headG = new THREE.Group(), chestG = new THREE.Group();
+  headG.scale.setScalar(1 / e.rigS);
+  chestG.scale.setScalar(1 / e.rigS);
+  e.rig.getObjectByName('Head').add(headG);
+  (e.rig.getObjectByName('Chest') || e.rig).add(chestG);
+  const hat = [[], [], [], []];
+  hat[1] = [dressPart(headG, BOX, [0, 0.27, 0], [0.22, 0.09, 0.22], 0xffffff), dressPart(headG, BOX, [0, 0.245, 0.14], [0.2, 0.03, 0.12], 0xffffff)];
+  hat[2] = [dressPart(headG, BOX, [0, 0.265, 0], [0.23, 0.13, 0.23], 0xffffff)];
+  hat[3] = [dressPart(headG, SPH, [0, 0.25, 0], [0.16, 0.13, 0.16], 0xffffff)];
+  return {
+    hat,
+    shades: [dressPart(headG, BOX, [0, 0.165, 0.12], [0.2, 0.05, 0.03], 0x151515)],
+    bag: [dressPart(chestG, BOX, [0, 0.02, -0.18], [0.3, 0.36, 0.14], 0xffffff)],
+  };
+}
+// Outfit: body, look (skin texture), hat and colour, backpack and colour, shades. Bots get a random one.
+function randomOutfit(bi) {
+  const r = (n) => Math.floor(Math.random() * n);
+  return { body: bi, look: r(LOOK_LIST.length), hat: r(HAT_LIST.length), hatc: r(SKINS.length), bag: r(2), bagc: r(SKINS.length), shades: r(2) };
+}
+function applyOutfit(e, o) {
+  e.outfit = { ...o };
+  const tex = lookTex[o.look] || null;
+  for (const m of e.mats) {
+    m.map = tex;
+    if (tex) m.userData.base.setRGB(1, 1, 1); else m.userData.base.copy(m.userData.plain);
+    m.needsUpdate = true;
+  }
+  setSkin(e, e.skinHex);
+  const d = e.dress;
+  if (!d) return;
+  const hatHex = SKINS[o.hatc].hex;
+  d.hat.forEach((list, k) => list.forEach((m) => { m.visible = k === o.hat; m.material = accMat(hatHex); }));
+  d.shades.forEach((m) => { m.visible = o.shades === 1; });
+  d.bag.forEach((m) => { m.visible = o.bag === 1; m.material = accMat(SKINS[o.bagc].hex); });
+}
+function makeEntity(i) {
+  const isP = i === 0;
   const gunRoot = buildGun();
   scene.add(gunRoot);
   const e = {
     id: i, isPlayer: isP, name: isP ? 'You' : 'Bot ' + i,
-    rig, mixer, actions, cur: null, curName: '', hand, gunRoot, mats,
+    rig: null, mixer: null, actions: null, cur: null, curName: '', hand: null, gunRoot, mats: [], dress: null, outfit: null, body: 0, rigS: 1,
     x: 0, z: 0, y: 0, vy: 0, face: 0, aim: new THREE.Vector3(0, 0, -1),
     hp: 100, armour: 0, alive: true, kills: 0, corpseT: 0, hitFlash: 0,
     fireCd: 0, reloadT: 0, shootT: 0, trig: false,
@@ -624,7 +740,9 @@ function makeEntity(i) {
   };
   if (isP) e.aim = camAim;
   resetWeapons(e);
-  setSkin(e, isP ? SKINS[playerSkin].hex : SKINS[1 + ((i - 1) % 7)].hex);
+  e.skinHex = isP ? SKINS[playerSkin].hex : SKINS[1 + ((i - 1) % 7)].hex;
+  buildRig(e, isP ? playerOutfit.body : i % BODY_LIST.length);
+  applyOutfit(e, isP ? playerOutfit : randomOutfit(e.body));
   return e;
 }
 function resetEntity(e) {
@@ -649,12 +767,14 @@ function spawnAll() {
     if (e.isPlayer) {
       e.name = playerName(); e.skill = 1; e.acc = 1; e.sight = 0;
       setSkin(e, SKINS[playerSkin].hex);
+      applyOutfit(e, playerOutfit);
     } else {
       e.name = names[(e.id - 1) % names.length];
       e.skill = clamp(D.skill + (Math.random() * 2 - 1) * 0.15, 0, 1);
       e.acc = D.acc * (0.9 + 0.2 * Math.random());
       e.sight = D.sight * (0.85 + 0.3 * e.skill);
       setSkin(e, SKINS[skins[(e.id - 1) % skins.length]].hex);
+      applyOutfit(e, randomOutfit(e.body));   // bots: their own look and dress each match
     }
     let x = 0, z = 0, tries = 0;
     do {
@@ -1517,9 +1637,9 @@ function animateEntity(e, dt) {
   e.mixer.update(dt);
   const inMenu = state === 'menu' || state === 'loading';
   if (!e.alive && e.corpseT > 0) e.corpseT -= dt;
-  const show = inMenu ? e.id < 4 : (e.alive || e.corpseT > 0);
+  const show = inMenu ? (showcaseOn ? e.isPlayer : e.id < 4) : (e.alive || e.corpseT > 0);
   e.rig.visible = show;
-  e.gunRoot.visible = show;
+  e.gunRoot.visible = show && !showcaseOn;
   if (!show) return;
   if (e.alive) {
     let name;
@@ -1819,6 +1939,19 @@ function bindInput() {
     });
     $('skins').appendChild(b);
   });
+  // characters and dress
+  buildOptRow('bodies', BODY_LIST.map((b) => b.name), 'body');
+  buildOptRow('looks', LOOK_LIST.map((l) => l.name), 'look');
+  buildOptRow('hats', HAT_LIST, 'hat');
+  buildOptRow('hatcs', SKINS.map((c) => c.name), 'hatc', true);
+  buildOptRow('bags', ['None', 'Backpack'], 'bag');
+  buildOptRow('bagcs', SKINS.map((c) => c.name), 'bagc', true);
+  buildOptRow('shades', ['Off', 'On'], 'shades');
+  const rn = (n) => Math.floor(Math.random() * n);
+  $('rchars').addEventListener('click', () => { click(); setOutfit({ body: rn(BODY_LIST.length), look: rn(LOOK_LIST.length) }); });
+  $('zchars').addEventListener('click', () => { click(); setOutfit({ body: 0, look: 0 }); });
+  $('rdress').addEventListener('click', () => { click(); setOutfit({ hat: rn(HAT_LIST.length), hatc: rn(SKINS.length), bag: rn(2), bagc: rn(SKINS.length), shades: rn(2) }); });
+  $('zdress').addEventListener('click', () => { click(); setOutfit({ hat: 0, hatc: 0, bag: 0, bagc: 0, shades: 0 }); });
   for (const b of $('diffs').querySelectorAll('button')) {
     b.addEventListener('click', () => {
       click();
@@ -1882,8 +2015,78 @@ let countT = null, counting = false;
 function showTab(name) {
   for (const b of $('tabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.t === name);
   for (const p of document.querySelectorAll('.tabp')) p.classList.toggle('hidden', p.id !== 'tab-' + name);
+  setShowcase(name === 'chars' || name === 'dress');
   if (name === 'weapons') renderWeapons();
   if (name === 'stats') renderStats();
+}
+// Characters and Dress tabs: the player moves into the preview box and turns slowly there.
+function setShowcase(on) {
+  if (on === showcaseOn) return;
+  showcaseOn = on;
+  const P = entities[0];
+  if (on) {
+    P.x = 0; P.z = 0; P.y = 0; P.face = Math.PI; P.menuAnim = 'Idle';
+    previewScene.add(P.rig);
+    playAnim(P, 'Idle', 0.1);
+    $('pvbox').classList.remove('hidden');
+  } else {
+    $('pvbox').classList.add('hidden');
+    scene.add(P.rig);
+    setupLineup();
+  }
+  refreshOutfitPicks();
+}
+function renderPreview(now) {
+  const cv = $('pv');
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (!previewR) previewR = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  const key = w + 'x' + h;
+  if (key !== previewSize) {
+    previewSize = key;
+    previewR.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    previewR.setSize(w, h, false);
+    previewCam.aspect = w / h;
+    previewCam.updateProjectionMatrix();
+  }
+  const a = now * 0.0006;
+  previewCam.position.set(Math.sin(a) * 4.3, 1.15, Math.cos(a) * 4.3);
+  previewCam.lookAt(0, 0.95, 0);
+  previewR.render(previewScene, previewCam);
+}
+// Change part of the player's outfit: updates the saved outfit and the character at once.
+function setOutfit(patch) {
+  const old = playerOutfit.body;
+  Object.assign(playerOutfit, patch);
+  localStorage.setItem('arena-outfit', JSON.stringify(playerOutfit));
+  const P = entities[0];
+  if (playerOutfit.body !== old) buildRig(P, playerOutfit.body);
+  applyOutfit(P, playerOutfit);
+  refreshOutfitPicks();
+}
+function buildOptRow(boxId, items, key, swatch) {
+  const box = $(boxId);
+  box.dataset.key = key;
+  box.innerHTML = '';
+  items.forEach((label, k) => {
+    const b = document.createElement('button');
+    b.dataset.k = String(k);
+    if (swatch) {
+      b.className = 'sw';
+      b.style.background = '#' + SKINS[k].hex.toString(16).padStart(6, '0');
+      b.title = label;
+      b.setAttribute('aria-label', label);
+    } else {
+      b.textContent = label;
+    }
+    b.addEventListener('click', () => { click(); setOutfit({ [key]: k }); });
+    box.appendChild(b);
+  });
+}
+function refreshOutfitPicks() {
+  for (const box of document.querySelectorAll('[data-key]')) {
+    for (const b of box.children) b.classList.toggle('on', +b.dataset.k === playerOutfit[box.dataset.key]);
+  }
 }
 function renderWeapons() {
   const box = $('wlist');
@@ -1906,6 +2109,7 @@ function renderStats() {
 }
 function startWithCountdown() {
   if (counting || state === 'playing') return;
+  setShowcase(false);
   initAudio();
   counting = true;
   $('menu').classList.add('hidden');
@@ -1950,6 +2154,7 @@ function backToLobby() {
   showTab('lobby');
 }
 function refreshPicks() {
+  refreshOutfitPicks();
   [...$('skins').children].forEach((b, k) => b.classList.toggle('on', k === playerSkin));
   for (const b of $('diffs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.d === diff);
 }
@@ -1981,6 +2186,7 @@ function frame(now) {
   updateHud(dt);
   if (dbg.cam) { camera.position.fromArray(dbg.cam.pos); camera.lookAt(...dbg.cam.at); }
   renderer.render(scene, camera);
+  if (showcaseOn) renderPreview(now);
 }
 
 async function boot() {
@@ -1992,6 +2198,10 @@ async function boot() {
   }
   const hb = new THREE.Box3().setFromObject(gltfs.hero.scene);
   heroScale = HERO_H / Math.max(0.01, hb.max.y - hb.min.y);
+  BODY_LIST.forEach((b, k) => {
+    const bb = new THREE.Box3().setFromObject(gltfs[b.key].scene);
+    bodyScale[k] = HERO_H / Math.max(0.01, bb.max.y - bb.min.y);
+  });
   buildMap();
   for (let i = 0; i <= BOTS; i++) entities.push(makeEntity(i));
   setupLineup();

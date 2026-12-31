@@ -1,0 +1,5 @@
+Extra bodies and clothing skins (bodies/ and skins/ in this folder)
+
+Source: Kenney animated character models (www.kenney.nl), the same family as the hero model in ../KENNEY_CHARACTERS_LICENSE.txt.
+Licence: Creative Commons Zero (CC0 1.0). Public domain, no credit required.
+The bodies were exported from the Kenney pack to glTF by the Blender glTF exporter (Khronos), with the same 45-bone rig as the hero, so the hero's animations play on them.
