@@ -26,7 +26,7 @@ Why this style:
 | Houses, trees, fence | Kenney, City Kit Suburban 2.0 (CC0) | `docs/assets/models/building-*.glb`, `tree-*.glb`, `fence-1x3.glb` |
 | Footsteps | TinyWorlds, "Different Steps on Wood, Stone, Leaves, Gravel and Mud" (OpenGameArt, CC0) | `docs/assets/sounds/*.ogg` |
 | Menu and UI clicks | Kenney, Interface Sounds (CC0) | `docs/assets/sounds/*.wav` |
-| Guns, muzzle flash, gunshots, hits, explosions | Built in code (simple low-poly shapes and synthesised sound) | no files |
+| Guns, muzzle flash, gunshots, hits, explosions | Built in code (low-poly shapes and synthesised sound) | no files |
 | Three.js r160 | three.js project (MIT) | `docs/vendor/three/` |
 
 Not used, on purpose: the realistic PBR texture packs, the KayKit and Quaternius
@@ -35,8 +35,27 @@ anything noncommercial, and anything under AGPL.
 
 ## Gaps and how they are filled
 - No CC0 gun model in the same look was found in the sources checked, so the
-  guns are simple self-built low-poly shapes in the same flat colours.
+  guns are self-built low-poly shapes in the same flat colours.
 - Gunshot and explosion sounds are synthesised in the browser (no file).
+
+## Phase 2 - guns (done in this release)
+- Five weapons: pistol (1), SMG (2), assault rifle (3), shotgun (4), sniper (5).
+  Each has its own fire rate, damage, spread, magazine, reload time and range.
+- Each gun is a built-in low-poly model in the hand, with muzzle flash, tracer,
+  recoil and a headshot bonus. The shotgun fires pellets.
+- Keys 1-5 or the mouse wheel switch guns. On touch: SWAP.
+- Sniper: F (or SCOPE on touch) zooms in and dims the edges.
+- Grenades: G (or GRENADE on touch). Start with one, pick up more.
+- Ammo is shared per type (light, heavy, shell). Pick up guns and ammo on the map.
+
+## Next phases (not started)
+- Bots: skill levels, cover, flanking, healing, third-party fights, better loot,
+  names, Easy/Normal/Hard on the start screen.
+- Colour skins for the player and bots, with a picker on the start screen.
+- Map: enterable buildings with loot, a bigger zone or a river and bridge, and a
+  drivable jeep if time allows.
+- Feel: hit markers, damage direction, crouch, footstep and gunshot audio,
+  round summary, best score saved on the device.
 
 ## Credits
 - Kenney (kenney.nl): Animated Characters, Nature Kit, City Kit Suburban,
@@ -49,6 +68,3 @@ anything noncommercial, and anything under AGPL.
 - `docs/index.html` loads the game, `docs/game.js` holds the logic,
   `docs/sw.js` caches files for fast repeat loads and offline play.
 - No CDN. Everything the game needs is in this repo.
-
-## Phase 2 (not in this phase)
-Detailed in the final report.

@@ -16,10 +16,19 @@ const ZONE = [
   { at: 140, r: 55, dur: 40 },
   { at: 215, r: 18, dur: 40 },
 ];
+// slot = number key. ammo = which reserve pool it uses. pellets > 1 means a spread of shot.
+// recoil = how far the aim kicks up per shot (radians). muzzle = barrel tip along +Z of the gun model.
 const WEAPONS = {
-  pistol: { name: 'Pistol', dmg: 22, rate: 0.36, mag: 12, reload: 1.1, spread: 0.018, range: 90, auto: false, res: 36 },
-  rifle: { name: 'Rifle', dmg: 14, rate: 0.12, mag: 30, reload: 1.6, spread: 0.035, range: 130, auto: true, res: 60 },
+  pistol: { name: 'Pistol', slot: 1, ammo: 'light', dmg: 22, rate: 0.36, mag: 12, reload: 1.1, spread: 0.018, range: 90, auto: false, pellets: 1, recoil: 0.03, muzzle: 0.22, head: true },
+  smg: { name: 'SMG', slot: 2, ammo: 'light', dmg: 10, rate: 0.075, mag: 30, reload: 1.4, spread: 0.03, range: 70, auto: true, pellets: 1, recoil: 0.012, muzzle: 0.4, head: true },
+  rifle: { name: 'Assault rifle', slot: 3, ammo: 'heavy', dmg: 15, rate: 0.12, mag: 30, reload: 1.7, spread: 0.03, range: 130, auto: true, pellets: 1, recoil: 0.02, muzzle: 0.72, head: true },
+  shotgun: { name: 'Shotgun', slot: 4, ammo: 'shell', dmg: 9, rate: 0.85, mag: 6, reload: 2.2, spread: 0.085, range: 35, auto: false, pellets: 7, recoil: 0.07, muzzle: 0.74, head: true },
+  sniper: { name: 'Sniper', slot: 5, ammo: 'heavy', dmg: 70, rate: 1.3, mag: 5, reload: 2.4, spread: 0.004, range: 400, auto: false, pellets: 1, recoil: 0.08, muzzle: 0.95, head: true, scope: true },
 };
+const WKEYS = Object.keys(WEAPONS);                       // slot order
+const AMMO_CAP = { light: 150, heavy: 120, shell: 32 };
+const AMMO_PACK = { light: 30, heavy: 20, shell: 8 };     // one ammo pickup
+const GREN_CAP = 3, GREN_FUSE = 1.5, GREN_R = 6.5, GREN_DMG = 100;
 const TINTS = [0xff9a3c, 0x3a9bff, 0x7bd34e, 0xb06cff, 0xff5a6b, 0x2ec4b6, 0xf2c14e, 0x8d99ae, 0xff7ab6, 0x4c6ef5,
   0xa0522d, 0x5e8c31, 0x9b59b6, 0x1abc9c, 0xe67e22, 0x34495e, 0xc0392b, 0x16a085, 0xd35400, 0x2980b9];
 
@@ -201,20 +210,30 @@ function tone(f1, f2, dur, type, vol) {
   o.start(t0);
   o.stop(t0 + dur + 0.03);
 }
+// Each weapon has its own bang: brightness (cutoff) and tail length. 'boom' is the grenade.
+const SHOT_SOUND = {
+  pistol: { f: 1800, tail: 0.11 },
+  smg: { f: 2200, tail: 0.07 },
+  rifle: { f: 2600, tail: 0.16 },
+  shotgun: { f: 1200, tail: 0.25 },
+  sniper: { f: 2000, tail: 0.32 },
+  boom: { f: 500, tail: 0.6 },
+};
 function gunSound(kind, vol) {
   if (!actx || !noiseBuf || vol <= 0.01) return;
+  const s = SHOT_SOUND[kind] || SHOT_SOUND.pistol;
   const t0 = actx.currentTime;
   const src = actx.createBufferSource();
   src.buffer = noiseBuf;
   const f = actx.createBiquadFilter();
   f.type = 'lowpass';
-  f.frequency.setValueAtTime(kind === 'rifle' ? 2600 : 1800, t0);
-  f.frequency.exponentialRampToValueAtTime(180, t0 + 0.14);
+  f.frequency.setValueAtTime(s.f, t0);
+  f.frequency.exponentialRampToValueAtTime(140, t0 + s.tail + 0.03);
   const g = actx.createGain();
   g.gain.setValueAtTime(vol, t0);
-  g.gain.exponentialRampToValueAtTime(0.001, t0 + (kind === 'rifle' ? 0.16 : 0.11));
+  g.gain.exponentialRampToValueAtTime(0.001, t0 + s.tail);
   src.connect(f).connect(g).connect(master);
-  src.start(t0, 0, 0.2);
+  src.start(t0, 0, s.tail + 0.05);
 }
 
 // ---------- world layout
@@ -401,7 +420,7 @@ function buildMap() {
 let zoneRing = null, zoneWall = null;
 
 // ---------- loot
-function lootMesh(type) {
+function lootMesh(type, kind) {
   const g = new THREE.Group();
   const add = (w, h, d, mat, x, y, z) => {
     const m = new THREE.Mesh(BOX, mat);
@@ -410,13 +429,19 @@ function lootMesh(type) {
     m.castShadow = true;
     g.add(m);
   };
-  if (type === 'rifle') {
-    add(0.1, 0.12, 0.7, lootMat.dark, 0, 0, 0);
-    add(0.06, 0.06, 0.5, lootMat.dark, 0, 0.02, 0.45);
-    add(0.08, 0.14, 0.25, lootMat.orange, 0, -0.02, -0.3);
+  if (WEAPONS[type]) {
+    // a small gun model lying on the ground, same shape family as the held gun
+    const gun = buildGunModel(type);
+    gun.rotation.y = Math.PI / 2;
+    gun.scale.setScalar(0.8);
+    g.add(gun);
   } else if (type === 'ammo') {
-    add(0.5, 0.3, 0.36, lootMat.olive, 0, 0, 0);
-    add(0.52, 0.06, 0.38, lootMat.yellow, 0, 0.1, 0);
+    const mat = kind === 'heavy' ? lootMat.yellow : kind === 'shell' ? lootMat.orange : lootMat.olive;
+    add(0.5, 0.3, 0.36, mat, 0, 0, 0);
+    add(0.52, 0.06, 0.38, lootMat.dark, 0, 0.1, 0);
+  } else if (type === 'grenade') {
+    add(0.22, 0.22, 0.22, lootMat.olive, 0, 0.05, 0);
+    add(0.08, 0.1, 0.08, lootMat.dark, 0, 0.2, 0);
   } else if (type === 'medkit') {
     add(0.55, 0.3, 0.42, lootMat.white, 0, 0, 0);
     add(0.12, 0.32, 0.44, lootMat.red, 0, 0, 0);
@@ -430,8 +455,13 @@ function lootMesh(type) {
 function spawnLoot() {
   for (const it of loots) world.remove(it.obj);
   loots.length = 0;
-  const plan = [['rifle', 10], ['ammo', 26], ['medkit', 14], ['armour', 12]];
-  for (const [type, n] of plan) {
+  // [type, count, ammo kind]: weapons, ammo packs by kind, then healing, armour and grenades
+  const plan = [
+    ['smg', 6], ['rifle', 6], ['shotgun', 4], ['sniper', 3],
+    ['ammo', 14, 'light'], ['ammo', 10, 'heavy'], ['ammo', 8, 'shell'],
+    ['medkit', 14], ['armour', 12], ['grenade', 8],
+  ];
+  for (const [type, n, kind] of plan) {
     for (let i = 0; i < n; i++) {
       let x = 0, z = 0, tries = 0;
       do {
@@ -444,38 +474,84 @@ function spawnLoot() {
         }
         tries++;
       } while (!isClear(x, z, 0.7) && tries < 80);
-      const obj = lootMesh(type);
+      const obj = lootMesh(type, kind);
       obj.position.set(x, 0.25, z);
       world.add(obj);
-      loots.push({ type, x, z, obj, taken: false, ph: Math.random() * TAU });
+      loots.push({ type, kind, x, z, obj, taken: false, ph: Math.random() * TAU });
     }
   }
 }
 
 // ---------- guns (built from simple shapes, barrel along +Z)
-function gunBox(w, h, d, mat, x, y, z) {
-  const m = new THREE.Mesh(BOX, mat);
-  m.scale.set(w, h, d);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
+const gunSteel = new THREE.MeshToonMaterial({ color: 0x7d8790, gradientMap: gradTex });
+function gpart(geo, mat, x, y, z, sx, sy, sz, rx = 0) {
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  m.rotation.x = rx;
   return m;
+}
+const gbox = (w, h, d, mat, x, y, z) => gpart(BOX, mat, x, y, z, w, h, d);
+// a round barrel lying along Z, centred on z, radius r, length L
+const gbar = (r, L, mat, x, y, z) => gpart(CYL, mat, x, y, z, r, L, r, Math.PI / 2);
+// Each gun is built from the same toon shapes. The barrel points along +Z, the grip is at the origin.
+const GUN_BUILD = {
+  pistol: () => [
+    gbox(0.05, 0.075, 0.2, gunMat, 0, 0, 0.06), gbar(0.012, 0.12, gunSteel, 0, 0.01, 0.16),
+    gbox(0.045, 0.13, 0.06, gunAcc, 0, -0.1, -0.02), gbox(0.03, 0.03, 0.06, gunMat, 0, -0.035, 0.0),
+  ],
+  smg: () => [
+    gbox(0.07, 0.11, 0.34, gunMat, 0, 0, 0.05), gbar(0.016, 0.18, gunSteel, 0, 0.01, 0.31),
+    gbox(0.05, 0.16, 0.06, gunMat, 0, -0.14, 0.0), gbox(0.05, 0.08, 0.16, gunAcc, 0, 0, -0.22),
+    gbox(0.05, 0.14, 0.06, gunMat, 0, -0.1, 0.12),
+  ],
+  rifle: () => [
+    gbox(0.07, 0.1, 0.5, gunMat, 0, 0, 0.12), gbox(0.08, 0.08, 0.22, gunMat, 0, 0, 0.42),
+    gbar(0.018, 0.3, gunSteel, 0, 0.01, 0.57), gbox(0.05, 0.16, 0.08, gunMat, 0, -0.13, 0.12),
+    gbox(0.06, 0.1, 0.25, gunAcc, 0, -0.01, -0.26), gbox(0.05, 0.14, 0.06, gunMat, 0, -0.1, 0.1),
+  ],
+  shotgun: () => [
+    gbar(0.018, 0.56, gunSteel, -0.013, 0.02, 0.46), gbar(0.018, 0.56, gunSteel, 0.013, 0.02, 0.46),
+    gbox(0.07, 0.08, 0.2, gunMat, 0, -0.01, 0.12), gbox(0.06, 0.05, 0.16, gunAcc, 0, -0.04, 0.36),
+    gbox(0.06, 0.12, 0.3, gunAcc, 0, -0.02, -0.2), gbox(0.05, 0.14, 0.07, gunMat, 0, -0.1, 0.05),
+  ],
+  sniper: () => [
+    gbar(0.016, 0.7, gunSteel, 0, 0.01, 0.6), gbox(0.06, 0.1, 0.4, gunMat, 0, 0, 0.0),
+    gbar(0.03, 0.26, gunMat, 0, 0.11, 0.12), gbox(0.06, 0.13, 0.36, gunAcc, 0, -0.01, -0.36),
+    gbox(0.05, 0.14, 0.06, gunMat, 0, -0.1, 0.0),
+  ],
+};
+function buildGunModel(key) {
+  const g = new THREE.Group();
+  for (const m of GUN_BUILD[key]()) { m.castShadow = true; g.add(m); }
+  return g;
 }
 function buildGun() {
   const root = new THREE.Group();
-  const rifle = new THREE.Group();
-  rifle.add(gunBox(0.07, 0.1, 0.5, gunMat, 0, 0, 0.12), gunBox(0.035, 0.035, 0.34, gunMat, 0, 0.02, 0.5),
-    gunBox(0.06, 0.1, 0.22, gunAcc, 0, 0, -0.2), gunBox(0.05, 0.14, 0.06, gunMat, 0, -0.1, 0.1));
-  const pistol = new THREE.Group();
-  pistol.add(gunBox(0.06, 0.09, 0.2, gunMat, 0, 0, 0.05), gunBox(0.03, 0.04, 0.12, gunMat, 0, 0.01, 0.2),
-    gunBox(0.05, 0.14, 0.07, gunAcc, 0, -0.1, -0.03));
-  root.add(rifle, pistol);
-  root.userData = { rifle, pistol };
+  const models = {};
+  for (const k of WKEYS) {
+    models[k] = buildGunModel(k);
+    models[k].visible = false;
+    root.add(models[k]);
+  }
+  root.userData = { models };
   return root;
+}
+function showGun(e) {
+  const models = e.gunRoot.userData.models;
+  for (const k of WKEYS) models[k].visible = k === e.wpn;
 }
 
 // ---------- entities
 function resetWeapons(e) {
-  e.w = { pistol: { mag: 12, res: 36 }, rifle: null };
+  e.w = {};
+  for (const k of WKEYS) e.w[k] = { mag: 0, owned: false };
+  e.w.pistol = { mag: WEAPONS.pistol.mag, owned: true };
+  e.ammo = { light: 36, heavy: 0, shell: 0 };
+  e.gren = e.isPlayer ? 1 : 0;
   e.wpn = 'pistol';
+  e.swapT = 0; e.kick = 0; e.scoped = false;
 }
 function makeEntity(i) {
   const isP = i === 0;
@@ -666,6 +742,7 @@ function zoneDamage(dt) {
 let camEye = new THREE.Vector3(), camTarget = new THREE.Vector3();
 const camAim = new THREE.Vector3(0, 0, -1);
 let camYaw = 0, camPitch = 0.3;
+let recoilOff = 0;   // extra upward kick from the player's last shots, settles back down
 function perturb(dir, s) {
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(dir, up);
@@ -687,7 +764,11 @@ function traceShot(shooter, o, d, range) {
   return { t: bestT, ent };
 }
 function gunTip(e) {
-  return new THREE.Vector3(0, 0, 0.62).applyMatrix4(e.gunRoot.matrixWorld);
+  return new THREE.Vector3(0, 0, WEAPONS[e.wpn].muzzle).applyMatrix4(e.gunRoot.matrixWorld);
+}
+function tracer(from, to, col = 0xffe9a0) {
+  const tl = new THREE.BufferGeometry().setFromPoints([from, to]);
+  fxAdd(new THREE.Line(tl, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.9 })), 0.06);
 }
 function fxAdd(obj, life) {
   scene.add(obj);
@@ -705,55 +786,145 @@ function fxUpdate(dt) {
     }
   }
 }
+// One trigger pull. Shotguns send several pellets; each pellet is traced on its own.
 function tryFire(e, origin, dir, spread) {
-  const w = WEAPONS[e.wpn], st = e.w[e.wpn];
-  if (!e.alive || e.reloadT > 0 || e.fireCd > 0) return false;
+  const key = e.wpn, w = WEAPONS[key], st = e.w[key];
+  if (!e.alive || e.reloadT > 0 || e.fireCd > 0 || e.swapT > 0) return false;
   if (st.mag <= 0) { startReload(e); return false; }
   st.mag--;
   dbg.shots++;
   if (e.isPlayer) dbg.playerShots++;
   e.fireCd = w.rate;
   e.shootT = 0.35;
-  const d = perturb(dir, spread);
-  const tr = traceShot(e, origin, d, w.range);
-  const endP = origin.clone().addScaledVector(d, Math.min(tr.t, w.range));
+  e.kick = 1;
+  if (e.isPlayer) recoilOff = Math.min(0.14, recoilOff + w.recoil);
   const tip = gunTip(e);
-  const tl = new THREE.BufferGeometry().setFromPoints([tip, endP]);
-  fxAdd(new THREE.Line(tl, new THREE.LineBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9 })), 0.06);
-  const mf = new THREE.Mesh(SPH, flashMat);
-  mf.position.copy(tip);
-  mf.scale.setScalar(0.09);
-  fxAdd(mf, 0.05);
   const P = entities[0];
   const dist = Math.hypot(e.x - P.x, e.z - P.z);
-  gunSound(e.wpn, e.isPlayer ? 0.5 : Math.max(0, 1 - dist / 90) * 0.35);
-  if (tr.ent) {
-    const sp = new THREE.Mesh(SPH, bloodMat);
-    sp.position.copy(endP);
-    sp.scale.setScalar(0.18);
-    fxAdd(sp, 0.12);
-    if (e.isPlayer) { crossT = 0.18; tone(900, 500, 0.08, 'square', 0.07); }
-    dbg.hits++;
-    applyDamage(tr.ent, w.dmg, e);
-  } else if (tr.t < w.range) {
-    const sp = new THREE.Mesh(SPH, sparkMat);
-    sp.position.copy(endP);
-    sp.scale.setScalar(0.12);
-    fxAdd(sp, 0.1);
+  gunSound(key, e.isPlayer ? 0.5 : Math.max(0, 1 - dist / 90) * 0.35);
+  const mf = new THREE.Mesh(SPH, flashMat);
+  mf.position.copy(tip);
+  mf.scale.setScalar(key === 'shotgun' || key === 'sniper' ? 0.14 : 0.09);
+  fxAdd(mf, 0.05);
+  let hitAny = false, headAny = false;
+  for (let p = 0; p < w.pellets; p++) {
+    const d = perturb(dir, spread);
+    const tr = traceShot(e, origin, d, w.range);
+    const endP = origin.clone().addScaledVector(d, Math.min(tr.t, w.range));
+    if (p < 3) tracer(tip, endP);
+    if (tr.ent) {
+      // a hit above about 1.5 m is a head shot: double damage, if this weapon allows it
+      const hs = w.head && origin.y + d.y * tr.t > 1.5;
+      const sp = new THREE.Mesh(SPH, bloodMat);
+      sp.position.copy(endP);
+      sp.scale.setScalar(hs ? 0.24 : 0.18);
+      fxAdd(sp, 0.12);
+      dbg.hits++;
+      hitAny = true; headAny = headAny || hs;
+      applyDamage(tr.ent, hs ? w.dmg * 2 : w.dmg, e);
+    } else if (tr.t < w.range) {
+      const sp = new THREE.Mesh(SPH, sparkMat);
+      sp.position.copy(endP);
+      sp.scale.setScalar(0.12);
+      fxAdd(sp, 0.1);
+    }
+  }
+  if (hitAny && e.isPlayer) {
+    crossT = 0.18;
+    tone(900, 500, 0.08, 'square', 0.07);
+    if (headAny) toast('Headshot!', 0.8);
   }
   return true;
 }
 function startReload(e) {
-  const st = e.w[e.wpn], w = WEAPONS[e.wpn];
-  if (e.reloadT > 0 || st.mag >= w.mag || st.res <= 0) return;
+  const key = e.wpn, st = e.w[key], w = WEAPONS[key];
+  if (e.reloadT > 0 || e.swapT > 0 || st.mag >= w.mag || e.ammo[w.ammo] <= 0) return;
   e.reloadT = w.reload;
   if (e.isPlayer) toast('Reloading', 0.8);
 }
 function finishReload(e) {
-  const st = e.w[e.wpn], w = WEAPONS[e.wpn];
-  const take = Math.min(w.mag - st.mag, st.res);
+  const key = e.wpn, st = e.w[key], w = WEAPONS[key];
+  const take = Math.min(w.mag - st.mag, e.ammo[w.ammo]);
   st.mag += take;
-  st.res -= take;
+  e.ammo[w.ammo] -= take;
+}
+// Switch to another weapon the entity owns. Drawing the gun takes a moment, so firing waits for it.
+function switchTo(e, key) {
+  if (!e.alive || key === e.wpn || !e.w[key] || !e.w[key].owned) return false;
+  e.wpn = key;
+  e.reloadT = 0;
+  e.swapT = 0.35;
+  e.scoped = false;
+  e.lastSwitchT = matchT;
+  showGun(e);
+  if (e.isPlayer) toast(WEAPONS[key].name, 0.9);
+  return true;
+}
+function cycleWeapon(e, dir) {
+  const owned = WKEYS.filter((k) => e.w[k].owned);
+  const i = owned.indexOf(e.wpn);
+  switchTo(e, owned[(i + dir + owned.length) % owned.length]);
+}
+function toggleScope(e) {
+  if (!e.alive || !WEAPONS[e.wpn].scope) return;
+  e.scoped = !e.scoped;
+}
+
+// Grenades: thrown on a short arc, bounce off the ground, blow up after the fuse.
+const grenades = [];
+const grenMat = new THREE.MeshToonMaterial({ color: 0x4f5d2e, gradientMap: gradTex });
+function throwGrenade(e) {
+  if (!e.alive || e.gren <= 0) return;
+  e.gren--;
+  const from = new THREE.Vector3(e.x, 1.5 + e.y, e.z).addScaledVector(e.aim, 0.5);
+  const v = e.aim.clone().multiplyScalar(14);
+  v.y += 5;
+  const obj = new THREE.Mesh(SPH, grenMat);
+  obj.scale.setScalar(0.11);
+  obj.position.copy(from);
+  scene.add(obj);
+  grenades.push({ obj, owner: e, t: GREN_FUSE, x: from.x, y: from.y, z: from.z, vx: v.x, vy: v.y, vz: v.z });
+  if (e.isPlayer) toast('Grenade out, ' + e.gren + ' left', 0.9);
+}
+function updateGrenades(dt) {
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const g = grenades[i];
+    if (!g) continue;                 // the list can be cleared while a blast ends the match
+    g.t -= dt;
+    g.vy -= 18 * dt;
+    const nx = g.x + g.vx * dt, nz = g.z + g.vz * dt;
+    if (isClear(nx, nz, 0.12)) { g.x = nx; g.z = nz; }
+    else { g.vx *= -0.4; g.vz *= -0.4; }
+    g.y += g.vy * dt;
+    if (g.y < 0.12) { g.y = 0.12; g.vy = Math.abs(g.vy) > 2 ? -g.vy * 0.35 : 0; g.vx *= 0.7; g.vz *= 0.7; }
+    g.obj.position.set(g.x, g.y, g.z);
+    g.obj.rotation.x += dt * 9;
+    if (g.t <= 0) {
+      explode(g);
+      const k = grenades.indexOf(g);
+      if (k >= 0) { scene.remove(g.obj); grenades.splice(k, 1); }
+    }
+  }
+}
+function explode(g) {
+  const boom = new THREE.Mesh(SPH, flashMat);
+  boom.position.set(g.x, 0.8, g.z);
+  boom.scale.setScalar(GREN_R * 0.5);
+  fxAdd(boom, 0.22);
+  const P = entities[0];
+  const pd = Math.hypot(g.x - P.x, g.z - P.z);
+  gunSound('boom', Math.max(0.12, 0.7 - pd / 60));
+  for (const t of entities) {
+    if (!t.alive) continue;
+    const d = Math.hypot(t.x - g.x, t.z - g.z);
+    if (d > GREN_R) continue;
+    if (d > 1.5 && !los(g.x, g.z, t.x, t.z)) continue;
+    applyDamage(t, GREN_DMG * (1 - d / GREN_R), g.owner);
+  }
+}
+function clearGrenades() {
+  for (const g of grenades) scene.remove(g.obj);
+  grenades.length = 0;
 }
 function applyDamage(t, dmg, src) {
   if (!t.alive) return;
@@ -796,7 +967,9 @@ function kill(t, src) {
   t.corpseT = 3.5;
   t.rank = aliveCount() + 1;
   if (src && src !== t) src.kills++;
-  addFeed(src && src !== t ? `${src.name} eliminated ${t.name}` : `${t.name} was caught by the ring`);
+  if (src && src !== t) addFeed(`${src.name} eliminated ${t.name}`);
+  else if (src === t) addFeed(`${t.name} blew up`);
+  else addFeed(`${t.name} was caught by the ring`);
   playAnim(t, 'Death', 0.1, true);
   if (src && src.isPlayer) tone(520, 1040, 0.22, 'triangle', 0.18);
   if (t.isPlayer) { endMatch('lose', t.rank); return; }
@@ -807,7 +980,8 @@ function kill(t, src) {
 const keys = {};
 let stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
 let look = { id: null, px: 0, py: 0 };
-let jumpReq = false, reloadReq = false, mouseFire = false, touchFire = false, dragLook = false;
+let jumpReq = false, reloadReq = false, swapReq = false, grenReq = false, scopeReq = false;
+let mouseFire = false, touchFire = false, dragLook = false;
 let crossT = 0, hurtA = 0, toastT = 0, stepT = 0;
 let state = 'loading';
 let matchT = 0;
@@ -815,7 +989,8 @@ let feed = [];
 
 function camUpdate() {
   const P = entities[0];
-  const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+  const pit = camPitch + recoilOff;
+  const cp = Math.cos(pit), sp = Math.sin(pit);
   camAim.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
   const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
   const pivot = new THREE.Vector3(P.x, P.y + 1.5, P.z);
@@ -863,11 +1038,16 @@ function updatePlayer(dt) {
   P.airborne = P.y > 0.01;
   resolve(P);
   if (reloadReq) { startReload(P); reloadReq = false; }
+  if (swapReq) { cycleWeapon(P, 1); swapReq = false; }
+  if (grenReq) { throwGrenade(P); grenReq = false; }
+  if (scopeReq) { toggleScope(P); scopeReq = false; }
   const wantFire = mouseFire || touchFire;
   const w = WEAPONS[P.wpn];
   if (wantFire && (w.auto || !P.trig)) {
-    if (P.fireCd <= 0 && P.reloadT <= 0) {
-      if (tryFire(P, camEye, camTarget.clone().sub(camEye).normalize(), w.spread)) P.trig = true;
+    if (P.fireCd <= 0 && P.reloadT <= 0 && P.swapT <= 0) {
+      // hip-fired sniper is much less accurate than a scoped one
+      const spread = w.scope && !P.scoped ? w.spread * 6 : w.spread;
+      if (tryFire(P, camEye, camTarget.clone().sub(camEye).normalize(), spread)) P.trig = true;
     }
   }
   if (!wantFire) P.trig = false;
@@ -899,9 +1079,11 @@ function pickLootGoal(e) {
   const need = e.hp < 60 ? 'medkit' : e.armour < 30 ? 'armour' : null;
   for (const it of loots) {
     if (it.taken) continue;
+    if (it.type === 'grenade') continue;          // bots do not throw grenades yet
     let s = Math.hypot(it.x - e.x, it.z - e.z);
     if (need && it.type === need) s *= 0.5;
-    if (it.type === 'rifle' && e.w.rifle) s *= 3;
+    if (WEAPONS[it.type]) s *= e.w[it.type].owned ? 3 : 0.7;
+    else if (it.type === 'ammo') s *= e.ammo[it.kind] < AMMO_CAP[it.kind] / 3 ? 0.6 : 1.5;
     if (s < bs) { bs = s; best = it; }
   }
   if (best) { e.goal = { x: best.x, z: best.z }; e.goalItem = best; e.goalAge = 0; return true; }
@@ -939,8 +1121,25 @@ function botThink(e) {
       }
     }
     const st = e.w[e.wpn], w = WEAPONS[e.wpn];
-    if (st.mag < w.mag / 2 && st.res > 0) startReload(e);
+    if (st.mag < w.mag / 2 && e.ammo[w.ammo] > 0) startReload(e);
+  } else if (e.swapT <= 0 && e.reloadT <= 0) {
+    // pick the gun that suits the range: shotgun up close, sniper far away
+    const want = pickWeaponFor(e, bd);
+    const cur = WEAPONS[e.wpn];
+    const empty = e.w[e.wpn].mag <= 0 && e.ammo[cur.ammo] <= 0;
+    if (want !== e.wpn && (empty || matchT - (e.lastSwitchT || 0) > 2)) switchTo(e, want);
   }
+}
+function pickWeaponFor(e, d) {
+  const pref = d < 12 ? ['shotgun', 'smg', 'pistol', 'rifle', 'sniper']
+    : d < 28 ? ['smg', 'rifle', 'pistol', 'shotgun', 'sniper']
+    : d < 60 ? ['rifle', 'sniper', 'smg', 'pistol', 'shotgun']
+    : ['sniper', 'rifle', 'smg', 'pistol', 'shotgun'];
+  for (const k of pref) {
+    const st = e.w[k];
+    if (st.owned && (st.mag > 0 || e.ammo[WEAPONS[k].ammo] > 0)) return k;
+  }
+  return e.wpn;
 }
 function botUpdate(e, dt) {
   e.think -= dt;
@@ -996,29 +1195,46 @@ function botUpdate(e, dt) {
 function pickup(e, it) {
   it.taken = true;
   it.obj.visible = false;
-  if (it.type === 'rifle') {
-    if (!e.w.rifle) { e.w.rifle = { mag: 30, res: 60 }; e.wpn = 'rifle'; }
-    else e.w.rifle.res = Math.min(180, e.w.rifle.res + 30);
+  let msg;
+  if (WEAPONS[it.type]) {
+    const w = WEAPONS[it.type], st = e.w[it.type];
+    if (!st.owned) {
+      st.owned = true; st.mag = w.mag;
+      msg = w.name;
+      switchTo(e, it.type);            // grab a new gun straight away
+    } else {
+      e.ammo[w.ammo] = Math.min(AMMO_CAP[w.ammo], e.ammo[w.ammo] + AMMO_PACK[w.ammo]);
+      msg = w.name + ' ammo';
+    }
   } else if (it.type === 'ammo') {
-    e.w.pistol.res = Math.min(120, e.w.pistol.res + 24);
-    if (e.w.rifle) e.w.rifle.res = Math.min(180, e.w.rifle.res + 30);
+    e.ammo[it.kind] = Math.min(AMMO_CAP[it.kind], e.ammo[it.kind] + AMMO_PACK[it.kind]);
+    msg = 'Ammo';
+  } else if (it.type === 'grenade') {
+    e.gren = Math.min(GREN_CAP, e.gren + 1);
+    msg = 'Grenade';
   } else if (it.type === 'medkit') {
     e.hp = Math.min(100, e.hp + 45);
+    msg = 'Medkit';
   } else {
     e.armour = Math.min(100, e.armour + 50);
+    msg = 'Armour';
   }
   if (e.isPlayer) {
-    const names = { rifle: 'Rifle', ammo: 'Ammo', medkit: 'Medkit', armour: 'Armour' };
-    toast('Picked up ' + names[it.type], 1.2);
+    toast('Picked up ' + msg, 1.2);
     playFile('ok', 0.5);
   }
+}
+// Bots leave grenades alone for now. The player only takes one when there is room.
+function wantsLoot(e, it) {
+  if (it.type === 'grenade') return e.isPlayer && e.gren < GREN_CAP;
+  return true;
 }
 function pickups() {
   for (const e of entities) {
     if (!e.alive) continue;
     for (const it of loots) {
       if (it.taken) continue;
-      if (Math.hypot(it.x - e.x, it.z - e.z) < 1.3) pickup(e, it);
+      if (Math.hypot(it.x - e.x, it.z - e.z) < 1.3 && wantsLoot(e, it)) pickup(e, it);
     }
   }
 }
@@ -1031,11 +1247,15 @@ function step(dt) {
     if (!e.isPlayer && e.alive) botUpdate(e, dt);
   }
   for (const e of entities) {
+    e.kick *= Math.exp(-14 * dt);
+    e.swapT = Math.max(0, e.swapT - dt);
     if (!e.alive) continue;
     e.fireCd = Math.max(0, e.fireCd - dt);
     e.shootT = Math.max(0, e.shootT - dt);
     if (e.reloadT > 0) { e.reloadT -= dt; if (e.reloadT <= 0) { e.reloadT = 0; finishReload(e); } }
   }
+  recoilOff *= Math.exp(-9 * dt);
+  updateGrenades(dt);
   zoneDamage(dt);
   pickups();
   if (state === 'playing' && entities[0].alive && matchT >= MATCH_MAX) endMatch('time');
@@ -1057,6 +1277,8 @@ function startMatch() {
   initAudio();
   spawnLoot();
   spawnAll();
+  clearGrenades();
+  recoilOff = 0; mouseFire = false; touchFire = false;
   matchT = 0; crossT = 0; hurtA = 0; toastT = 0; feed = []; renderFeed();
   state = 'playing';
   $('menu').classList.add('hidden');
@@ -1071,6 +1293,7 @@ function endMatch(kind, rank) {
   if (state !== 'playing') return;
   state = 'ended';
   mouseFire = false; touchFire = false; dragLook = false;
+  clearGrenades();
   if (document.pointerLockElement) document.exitPointerLock();
   const P = entities[0];
   let title, sub;
@@ -1119,10 +1342,10 @@ function animateEntity(e, dt) {
   e.rig.updateMatrixWorld(true);
   const hp = new THREE.Vector3();
   e.hand.getWorldPosition(hp);
-  e.gunRoot.position.copy(hp).addScaledVector(e.aim, 0.08);
+  // the gun is pulled back toward the body for a moment after each shot
+  e.gunRoot.position.copy(hp).addScaledVector(e.aim, 0.08 - e.kick * 0.07);
   e.gunRoot.lookAt(hp.x + e.aim.x, hp.y + e.aim.y, hp.z + e.aim.z);
-  e.gunRoot.userData.rifle.visible = e.wpn === 'rifle';
-  e.gunRoot.userData.pistol.visible = e.wpn === 'pistol';
+  showGun(e);
   e.gunRoot.updateMatrixWorld(true);
   e.hitFlash = Math.max(0, e.hitFlash - dt);
   const glow = Math.min(1, e.hitFlash * 5) * 0.6;
@@ -1152,8 +1375,13 @@ function updateHud(dt) {
     setText('hpnum', Math.max(0, Math.round(P.hp)));
     $('armbar').style.width = clamp(P.armour, 0, 100) + '%';
     const st = P.w[P.wpn], w = WEAPONS[P.wpn];
-    setText('ammo', P.reloadT > 0 ? 'Reloading' : `${st.mag} / ${st.res}`);
+    setText('ammo', P.reloadT > 0 ? 'Reloading' : `${st.mag} / ${P.ammo[w.ammo]}`);
     setText('wname', w.name);
+    setText('slots', WKEYS.map((k, i) => (P.w[k].owned ? (k === P.wpn ? `[${i + 1}]` : `${i + 1}`) : '-')).join(' '));
+    setText('grencnt', 'Grenades ' + P.gren);
+    const sb = w.scope ? 'flex' : 'none';
+    if ($('scope').style.display !== sb) $('scope').style.display = sb;
+    updateScope(dt);
     hurtA = Math.max(0, hurtA - dt * 1.6);
     $('hurt').style.opacity = String(hurtA * 0.9);
     crossT = Math.max(0, crossT - dt);
@@ -1163,6 +1391,18 @@ function updateHud(dt) {
     drawMiniAccum += dt;
     if (drawMiniAccum > 0.2) { drawMiniAccum = 0; drawMini(); }
   }
+}
+// Scope: the sniper zooms the camera in while the player holds the scope on.
+function updateScope(dt) {
+  const P = entities[0];
+  const on = state === 'playing' && P.alive && P.scoped && WEAPONS[P.wpn].scope;
+  const want = on ? 18 : 62;
+  const f = camera.fov + (want - camera.fov) * (1 - Math.exp(-12 * Math.max(dt, 0)));
+  const next = Math.abs(f - want) < 0.05 ? want : f;
+  if (next !== camera.fov) { camera.fov = next; camera.updateProjectionMatrix(); }
+  const zoomed = on && camera.fov < 40;
+  $('scopeov').classList.toggle('on', zoomed);
+  $('cross').style.visibility = zoomed ? 'hidden' : '';
 }
 let drawMiniAccum = 0;
 const mini = $('mini'), mctx = mini.getContext('2d');
@@ -1210,9 +1450,18 @@ function bindInput() {
     keys[ev.code] = true;
     if (ev.code === 'Space') { ev.preventDefault(); if (!ev.repeat) jumpReq = true; }
     if (ev.code === 'KeyR' && !ev.repeat) reloadReq = true;
+    if (state === 'playing' && !ev.repeat) {
+      const d = /^Digit([1-5])$/.exec(ev.code);
+      if (d) switchTo(entities[0], WKEYS[+d[1] - 1]);
+      if (ev.code === 'KeyG') grenReq = true;
+      if (ev.code === 'KeyF') scopeReq = true;
+    }
     if (ev.code === 'Escape') { if (state === 'playing') pause(); else if (state === 'paused') resume(); }
   });
   window.addEventListener('keyup', (ev) => { keys[ev.code] = false; });
+  window.addEventListener('wheel', (ev) => {
+    if (state === 'playing') cycleWeapon(entities[0], ev.deltaY > 0 ? 1 : -1);
+  }, { passive: true });
   window.addEventListener('contextmenu', (ev) => ev.preventDefault());
   document.addEventListener('pointerlockchange', () => {
     if (!document.pointerLockElement && state === 'playing') pause();
@@ -1241,14 +1490,16 @@ function bindInput() {
   window.addEventListener('pointermove', (ev) => {
     if (ev.pointerType === 'mouse') {
       if (document.pointerLockElement || dragLook) {
-        camYaw -= ev.movementX * 0.0022;
-        camPitch = clamp(camPitch + ev.movementY * 0.0018, -0.2, 0.7);
+        const zs = entities[0].scoped ? 0.5 : 1;   // slower aim while looking down the scope
+        camYaw -= ev.movementX * 0.0022 * zs;
+        camPitch = clamp(camPitch + ev.movementY * 0.0018 * zs, -0.2, 0.7);
       }
       return;
     }
     if (ev.pointerId === look.id) {
-      camYaw -= (ev.clientX - look.px) * 0.005;
-      camPitch = clamp(camPitch + (ev.clientY - look.py) * 0.004, -0.2, 0.7);
+      const zs = entities[0].scoped ? 0.5 : 1;
+      camYaw -= (ev.clientX - look.px) * 0.005 * zs;
+      camPitch = clamp(camPitch + (ev.clientY - look.py) * 0.004 * zs, -0.2, 0.7);
       look.px = ev.clientX; look.py = ev.clientY;
     } else if (ev.pointerId === stick.id) {
       const dx = ev.clientX - stick.ox, dy = ev.clientY - stick.oy;
@@ -1281,6 +1532,9 @@ function bindInput() {
   holdBtn('fire', () => { touchFire = true; }, () => { touchFire = false; });
   holdBtn('jump', () => { jumpReq = true; });
   holdBtn('reload', () => { reloadReq = true; });
+  holdBtn('swap', () => { swapReq = true; });
+  holdBtn('gren', () => { grenReq = true; });
+  holdBtn('scope', () => { scopeReq = true; });
 
   const click = () => playFile('click', 0.4);
   $('play').addEventListener('click', () => { click(); initAudio(); startMatch(); });
@@ -1353,6 +1607,7 @@ function dbgStep(sec) {
     camUpdate();
     for (const e of entities) animateEntity(e, dt);
     fxUpdate(dt);
+    updateScope(dt);
   }
   updateHud(0);
   if (dbg.cam) { camera.position.fromArray(dbg.cam.pos); camera.lookAt(...dbg.cam.at); } else camPlace();
@@ -1373,7 +1628,7 @@ window.__arena = {
       matchT,
       zoneR: zoneR(matchT),
       outsideZone: Math.hypot(P.x, P.z) > zoneR(matchT),
-      player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.w[P.wpn].res, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), rifleVisible: P.gunRoot.userData.rifle.visible, pistolVisible: P.gunRoot.userData.pistol.visible },
+      player: { x: P.x, y: P.y, z: P.z, hp: P.hp, armour: P.armour, kills: P.kills, wpn: P.wpn, mag: P.w[P.wpn].mag, reserve: P.ammo[WEAPONS[P.wpn].ammo], ammo: { ...P.ammo }, owned: WKEYS.filter((k) => P.w[k].owned), grenades: P.gren, grenadesInFlight: grenades.length, scoped: P.scoped, fov: Math.round(camera.fov * 10) / 10, anim: P.curName, airborne: !!P.airborne, gunPos: P.gunRoot.getWorldPosition(new THREE.Vector3()).toArray(), gunShown: WKEYS.filter((k) => P.gunRoot.userData.models[k].visible), recoil: Math.round(recoilOff * 1000) / 1000 },
       bots: { alive: bots.filter((e) => e.alive).length, moving: bots.filter((e) => e.alive && e.spd > 0.4).length, shooting: bots.filter((e) => e.alive && e.shootT > 0).length, anims: [...new Set(bots.filter((e) => e.alive).map((e) => e.curName))] },
       dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits },
       state,
@@ -1394,6 +1649,7 @@ window.__arena = {
     it.x = P.x; it.z = P.z; it.obj.position.x = P.x; it.obj.position.z = P.z;
     return loots.indexOf(it);
   },
+  give: (k) => { const P = entities[0]; if (!P.w[k]) return false; P.w[k] = { mag: WEAPONS[k].mag, owned: true }; P.ammo[WEAPONS[k].ammo] = Math.max(P.ammo[WEAPONS[k].ammo], 40); return true; },
   firstAliveBot: () => { const b = entities.findIndex((e, i) => i > 0 && e.alive); return b; },
   lootTaken: (i) => !!(loots[i] && loots[i].taken),
   killBot: (i) => kill(entities[i], entities[0]),

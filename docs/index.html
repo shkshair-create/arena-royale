@@ -39,6 +39,13 @@
   .br{position:absolute;right:14px;bottom:14px;text-align:right;font-weight:800;text-shadow:0 2px 3px rgba(0,0,0,.7)}
   #ammo{font-size:28px}
   #wname{font-size:14px;opacity:.9}
+  #slots{font-size:13px;opacity:.9;letter-spacing:1px}
+  #grencnt{font-size:12px;opacity:.85}
+  #scopeov{position:fixed;inset:0;pointer-events:none;z-index:4;display:none;background:radial-gradient(circle,rgba(0,0,0,0) 36vmin,rgba(0,0,0,.97) calc(36vmin + 2px))}
+  #scopeov.on{display:block}
+  #scopeov::before,#scopeov::after{content:"";position:absolute;background:rgba(0,0,0,.9)}
+  #scopeov::before{left:0;right:0;top:50%;height:1px}
+  #scopeov::after{top:0;bottom:0;left:50%;width:1px}
   #cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px}
   #cross::before,#cross::after{content:"";position:absolute;background:rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
   #cross::before{left:12px;top:0;width:2px;height:26px}
@@ -51,7 +58,10 @@
   #fire{right:22px;bottom:26px;width:104px;height:104px;background:rgba(255,80,40,.45);font-size:18px}
   #jump{right:150px;bottom:44px;width:72px;height:72px}
   #reload{right:150px;bottom:126px;width:60px;height:60px;font-size:12px}
-  @media (pointer:coarse){.br{bottom:142px;right:14px}}
+  #swap{right:92px;bottom:140px;width:56px;height:56px;font-size:12px}
+  #gren{right:22px;bottom:146px;width:56px;height:56px;font-size:11px}
+  #scope{right:22px;bottom:212px;width:56px;height:56px;font-size:11px;display:none}
+  @media (pointer:coarse){.br{bottom:282px;right:14px}}
   #stick{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 3px rgba(255,255,255,.5);display:none}
   #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.5)}
 </style>
@@ -72,8 +82,9 @@
     <p class="lab">ARMOUR</p>
     <div class="meter"><i id="armbar" style="background:#4aa3ff"></i></div>
   </div>
-  <div class="br"><div id="ammo">12 / 36</div><div id="wname">Pistol</div></div>
+  <div class="br"><div id="ammo">12 / 36</div><div id="wname">Pistol</div><div id="slots">[1] 2 3 4 5</div><div id="grencnt">Grenades 1</div></div>
   <div id="cross"></div>
+  <div id="scopeov"></div>
   <div id="toast"></div>
 </div>
 <div id="hurt"></div>
@@ -82,6 +93,9 @@
   <button class="tbtn" id="fire">FIRE</button>
   <button class="tbtn" id="jump">JUMP</button>
   <button class="tbtn" id="reload">RELOAD</button>
+  <button class="tbtn" id="swap">SWAP</button>
+  <button class="tbtn" id="gren">GRENADE</button>
+  <button class="tbtn" id="scope">SCOPE</button>
   <div id="stick"><div id="knob"></div></div>
 </div>
 
@@ -103,6 +117,7 @@
       <b>Move</b>: WASD or the left stick on touch<br>
       <b>Look</b>: mouse (click the game first) or drag on the right side<br>
       <b>Shoot</b>: left click or FIRE &nbsp; <b>Reload</b>: R or RELOAD &nbsp; <b>Jump</b>: Space<br>
+      <b>Guns</b>: keys 1-5 or the mouse wheel (SWAP on touch) &nbsp; <b>Scope</b>: F on the sniper &nbsp; <b>Grenade</b>: G<br>
       Grab guns, ammo, medkits and armour. Stay inside the blue ring, it shrinks.
     </div>
     <p class="credit">Art: Kenney (CC0). Sounds: Kenney, OpenGameArt (CC0). Built with three.js.</p>

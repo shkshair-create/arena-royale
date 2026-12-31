@@ -76,7 +76,7 @@ let closing = false;
 function watch(page, tag) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleIssues.push(`${tag} console.${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => consoleIssues.push(`${tag} pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => { if (!closing && !/favicon/.test(r.url())) consoleIssues.push(`${tag} requestfailed: ${r.url()}`); });
+  page.on('requestfailed', (r) => { if (!closing && !/favicon/.test(r.url())) consoleIssues.push(`${tag} requestfailed: ${r.url()} (${r.failure()?.errorText || 'unknown'})`); });
   page.on('response', (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) consoleIssues.push(`${tag} HTTP ${r.status()}: ${r.url()}`); });
 }
 
@@ -141,7 +141,59 @@ try {
   const afterShot = await stats(page);
   check('firing shoots and uses ammo', afterShot.dbg.playerShots > beforeShot.dbg.playerShots && afterShot.player.mag < beforeShot.player.mag,
     `shots ${afterShot.dbg.playerShots}, mag ${beforeShot.player.mag}->${afterShot.player.mag}, state ${afterShot.state}, hp ${afterShot.player.hp}, t ${afterShot.matchT.toFixed(1)}`);
-  check('gun is visible in hand (pistol)', afterShot.player.pistolVisible === true && afterShot.player.rifleVisible === false);
+  check('gun is visible in hand (pistol only)', JSON.stringify(afterShot.player.gunShown) === '["pistol"]', `shown ${afterShot.player.gunShown.join(',')}`);
+
+  // weapons: keys 1-5, unowned keys do nothing, one close-up per gun
+  await page.keyboard.press('Digit2');
+  await ev(page, () => window.__arena.advance(0.4));
+  check('unowned weapon key does nothing', (await stats(page)).player.wpn === 'pistol');
+  await ev(page, () => window.__arena.god(true));
+  const GUNS = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper'];
+  for (let n = 0; n < GUNS.length; n++) {
+    await ev(page, (k) => window.__arena.give(k), GUNS[n]);
+    await page.keyboard.press('Digit' + (n + 1));
+    await ev(page, () => window.__arena.advance(0.6));
+    const cur = await stats(page);
+    const shown = JSON.stringify(cur.player.gunShown) === JSON.stringify([GUNS[n]]);
+    check(`key ${n + 1} switches to ${GUNS[n]}`, cur.player.wpn === GUNS[n] && shown, `wpn ${cur.player.wpn}, shown ${cur.player.gunShown.join(',')}`);
+    if (n > 0) {
+      const [gx, gy, gz] = cur.player.gunPos;
+      await ev(page, (x, y, z) => window.__arena.camAt([x + 1.1, y + 0.35, z + 0.2], [x - 0.15, y, z - 0.1]), gx, gy, gz);
+      await ev(page, () => window.__arena.shoot(true));
+      await ev(page, () => window.__arena.advance(0.12));
+      await page.screenshot({ path: path.join(outDir, `10-gun-${GUNS[n]}.png`) });
+      await ev(page, () => window.__arena.shoot(false));
+      await ev(page, () => window.__arena.advance(0.2));
+    }
+  }
+  await ev(page, () => window.__arena.camAt(null));
+  await ev(page, () => window.__arena.advance(0.2));
+
+  // sniper scope: F zooms in, F again zooms out
+  await page.keyboard.press('KeyF');
+  await ev(page, () => window.__arena.advance(1));
+  const sc = await stats(page);
+  const ovOn = await ev(page, () => document.getElementById('scopeov').classList.contains('on'));
+  check('sniper scope zooms in', sc.player.scoped && sc.player.fov < 25 && ovOn, `fov ${sc.player.fov}, overlay ${ovOn}`);
+  await page.screenshot({ path: path.join(outDir, '09-sniper-scope.png') });
+  await page.keyboard.press('KeyF');
+  await ev(page, () => window.__arena.advance(1));
+  const sc2 = await stats(page);
+  check('F again zooms back out', !sc2.player.scoped && sc2.player.fov > 55, `fov ${sc2.player.fov}`);
+
+  // grenade: G throws one, it blows up and clears
+  await page.keyboard.press('Digit1');
+  await ev(page, () => window.__arena.advance(0.6));
+  const g0 = await stats(page);
+  await page.keyboard.press('KeyG');
+  await ev(page, () => window.__arena.advance(0.2));
+  const g1 = await stats(page);
+  check('G throws a grenade', g0.player.grenades >= 1 && g1.player.grenades === g0.player.grenades - 1 && g1.player.grenadesInFlight >= 1,
+    `grenades ${g0.player.grenades}->${g1.player.grenades}, in flight ${g1.player.grenadesInFlight}`);
+  await ev(page, () => window.__arena.advance(2.5));
+  const g2 = await stats(page);
+  check('grenade blows up and clears', g2.player.grenadesInFlight === 0, `in flight ${g2.player.grenadesInFlight}`);
+  await ev(page, () => window.__arena.god(false));
 
   // close-up of the player for the look check
   await ev(page, () => window.__arena.freeze(true));
@@ -249,9 +301,31 @@ try {
   await ev(phone, () => window.__arena.advance(0.3));
   const touchShown = await ev(phone, () => getComputedStyle(document.getElementById('touch')).display !== 'none');
   check('touch controls show on phone', touchShown);
-  const btnBoxes = await ev(phone, () => ['fire', 'jump', 'reload'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top) }; }));
-  const onScreen = btnBoxes.every((b) => b.w > 30 && b.h > 30 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844);
-  check('touch buttons fit on 390x844', onScreen, JSON.stringify(btnBoxes));
+  const boxesOf = (ids) => ev(phone, (list) => list.map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { id, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top) }; }), ids);
+  const fits = (b) => b.w > 30 && b.h > 30 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844;
+  const btnBoxes = await boxesOf(['fire', 'jump', 'reload', 'swap', 'gren']);
+  check('touch buttons fit on 390x844', btnBoxes.every(fits), JSON.stringify(btnBoxes));
+  // SWAP and GRENADE buttons (press like a finger: pointerdown)
+  const pressBtn = (id) => ev(phone, (i) => document.getElementById(i).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })), id);
+  await ev(phone, (k) => window.__arena.give(k), 'smg');
+  await ev(phone, (k) => window.__arena.give(k), 'sniper');
+  await pressBtn('swap');
+  await ev(phone, () => window.__arena.advance(0.5));
+  const ph1 = await stats(phone);
+  check('SWAP button switches weapon', ph1.player.wpn === 'smg', `wpn ${ph1.player.wpn}`);
+  await pressBtn('swap');
+  await ev(phone, () => window.__arena.advance(0.5));
+  const ph2 = await stats(phone);
+  check('SWAP again goes to sniper', ph2.player.wpn === 'sniper', `wpn ${ph2.player.wpn}`);
+  const scopeBox = await boxesOf(['scope']);
+  check('scope button shows on sniper and fits', scopeBox.every(fits) && await ev(phone, () => getComputedStyle(document.getElementById('scope')).display !== 'none'), JSON.stringify(scopeBox));
+  await ev(phone, () => window.__arena.god(true));
+  await pressBtn('gren');
+  await ev(phone, () => window.__arena.advance(0.2));
+  const ph3 = await stats(phone);
+  check('GRENADE button throws', ph3.player.grenadesInFlight >= 1 || ph3.player.grenades < ph2.player.grenades, `grenades ${ph2.player.grenades}->${ph3.player.grenades}, in flight ${ph3.player.grenadesInFlight}`);
+  await ev(phone, () => window.__arena.advance(2.5));
+  await ev(phone, () => window.__arena.god(false));
   await ev(phone, () => window.__arena.camAt(null));
   await ev(phone, () => window.__arena.advance(1));
   await phone.screenshot({ path: path.join(outDir, '08-phone-play.png') });
