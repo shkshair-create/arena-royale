@@ -72,10 +72,11 @@ const browser = await puppeteer.launch({
 });
 
 const consoleIssues = [];
+let closing = false;
 function watch(page, tag) {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleIssues.push(`${tag} console.${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => consoleIssues.push(`${tag} pageerror: ${e.message}`));
-  page.on('requestfailed', (r) => { if (!/favicon/.test(r.url())) consoleIssues.push(`${tag} requestfailed: ${r.url()}`); });
+  page.on('requestfailed', (r) => { if (!closing && !/favicon/.test(r.url())) consoleIssues.push(`${tag} requestfailed: ${r.url()}`); });
   page.on('response', (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) consoleIssues.push(`${tag} HTTP ${r.status()}: ${r.url()}`); });
 }
 
@@ -114,7 +115,6 @@ try {
 
   // move
   let s0 = await stats(page);
-  await ev(page, () => window.__arena.freeze(false));
   await page.keyboard.down('KeyW');
   await ev(page, () => window.__arena.advance(2));
   let s1 = await stats(page);
@@ -140,7 +140,7 @@ try {
   await ev(page, () => window.__arena.shoot(false));
   const afterShot = await stats(page);
   check('firing shoots and uses ammo', afterShot.dbg.playerShots > beforeShot.dbg.playerShots && afterShot.player.mag < beforeShot.player.mag,
-    `shots ${afterShot.dbg.playerShots}, mag ${beforeShot.player.mag}->${afterShot.player.mag}`);
+    `shots ${afterShot.dbg.playerShots}, mag ${beforeShot.player.mag}->${afterShot.player.mag}, state ${afterShot.state}, hp ${afterShot.player.hp}, t ${afterShot.matchT.toFixed(1)}`);
   check('gun is visible in hand (pistol)', afterShot.player.pistolVisible === true && afterShot.player.rifleVisible === false);
 
   // close-up of the player for the look check
@@ -152,7 +152,6 @@ try {
 
   // bots: wander, chase, shoot, die
   await ev(page, () => window.__arena.camAt(null));
-  await ev(page, () => window.__arena.freeze(false));
   await ev(page, () => window.__arena.advance(6));
   const wander = await stats(page);
   check('bots wander (some move)', wander.bots.moving > 0, `moving ${wander.bots.moving}, anims ${wander.bots.anims.join('/')}`);
@@ -254,10 +253,10 @@ try {
   const onScreen = btnBoxes.every((b) => b.w > 30 && b.h > 30 && b.x >= 0 && b.y >= 0 && b.x + b.w <= 390 && b.y + b.h <= 844);
   check('touch buttons fit on 390x844', onScreen, JSON.stringify(btnBoxes));
   await ev(phone, () => window.__arena.camAt(null));
-  await ev(phone, () => window.__arena.freeze(false));
   await ev(phone, () => window.__arena.advance(1));
   await phone.screenshot({ path: path.join(outDir, '08-phone-play.png') });
 
+  closing = true;
   await page.close();
   await phone.close();
 } catch (err) {
