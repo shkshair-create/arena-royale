@@ -658,6 +658,55 @@ try {
   check('the cards close after GOT IT', replayClosed && (await stats(tp)).state === 'menu');
   await tp.close();
 
+  // ---------- characters and dress: pick, reload keeps it, the match player wears it, bots differ
+  const dp = await bootPage({ tag: 'dress', tutorial: false });
+  await tap(dp, 'tb-chars');
+  await wait(200);
+  await ev(dp, () => document.querySelectorAll('#charcards .charc')[4].click());
+  await tap(dp, 'tb-dress');
+  await wait(200);
+  await ev(dp, () => document.querySelector('#hats button[data-k="3"]').click());
+  await ev(dp, () => document.querySelector('#bags button[data-k="1"]').click());
+  await ev(dp, () => document.querySelector('#shades button[data-k="1"]').click());
+  await wait(300);
+  const dressSaved = await ev(dp, () => JSON.parse(localStorage.getItem('arena-outfit') || '{}'));
+  check('dress picks save (char, hat, bag, shades)', dressSaved.char === 4 && dressSaved.hat === 3 && dressSaved.bag === 1 && dressSaved.shades === 1, JSON.stringify(dressSaved));
+  const dressOn = await ev(dp, () => ['hats', 'bags', 'shades'].map((id) => [...document.getElementById(id).children].filter((b) => b.classList.contains('on')).map((b) => b.dataset.k).join('')).join('|'));
+  check('dress tab highlights the chosen options', dressOn === '3|1|1', dressOn);
+  await dp.screenshot({ path: path.join(outDir, '21-dress-tab.png') });
+  await tap(dp, 'tb-chars');
+  await wait(200);
+  await dp.screenshot({ path: path.join(outDir, '22-characters-tab.png') });
+  await dp.reload({ waitUntil: 'domcontentloaded' });
+  await dp.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
+  await wait(500);
+  const reloaded = await ev(dp, () => JSON.parse(localStorage.getItem('arena-outfit') || '{}'));
+  const reloadOn = await ev(dp, () => document.querySelector('#charcards .charc.on') ? document.querySelector('#charcards .charc.on').dataset.k : '');
+  check('after reload the character and dress are kept', reloaded.char === 4 && reloaded.hat === 3 && reloadOn === '4', `char ${reloaded.char}, on ${reloadOn}`);
+  await tap(dp, 'rchars');
+  await wait(200);
+  const rnd = await ev(dp, () => JSON.parse(localStorage.getItem('arena-outfit') || '{}').char);
+  check('Random changes the character and saves it', Number.isInteger(rnd) && rnd >= 0 && rnd < 6, `char ${rnd}`);
+  await tap(dp, 'zchars');
+  await tap(dp, 'zdress');
+  await wait(200);
+  const zeroed = await ev(dp, () => JSON.parse(localStorage.getItem('arena-outfit') || '{}'));
+  check('Reset puts character and dress back to the start', zeroed.char === 0 && zeroed.hat === 0 && zeroed.bag === 0 && zeroed.shades === 0, JSON.stringify(zeroed));
+  await tap(dp, 'zchars');
+  await ev(dp, () => document.querySelector('#hats button[data-k="2"]').click());
+  await ev(dp, () => document.querySelector('#charcards .charc[data-k="4"]').click());
+  await tap(dp, 'play');
+  await dp.waitForFunction(() => window.__arena.state === 'playing', { timeout: 60000, polling: 300 }).catch(() => {});
+  await wait(300);
+  await ev(dp, () => window.__arena.freeze(true));
+  const dressSt = await stats(dp);
+  check('the match player wears the chosen character and hat', dressSt.outfit.look === 4 && dressSt.outfit.body === 3 && dressSt.outfit.hat === 2,
+    `outfit ${JSON.stringify(dressSt.outfit)}`);
+  const looks = new Set(dressSt.botLooks);
+  check('bots look different from each other', dressSt.botLooks.length > 5 && looks.size >= 3, `looks ${[...looks].join(',')}`);
+  await dp.screenshot({ path: path.join(outDir, '23-match-outfit.png') });
+  await dp.close();
+
   closing = true;
   await page.close();
   await phone.close();

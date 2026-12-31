@@ -2310,9 +2310,12 @@ async function boot() {
     $('loadtxt').textContent = 'Could not load everything. Check the connection and reload the page.';
     return;
   }
+  // Update world matrices first: before a first render they are identity, so the measured height was wrong (bodies came out about 2x too tall).
+  gltfs.hero.scene.updateMatrixWorld(true);
   const hb = new THREE.Box3().setFromObject(gltfs.hero.scene);
   heroScale = HERO_H / Math.max(0.01, hb.max.y - hb.min.y);
   BODY_LIST.forEach((b, k) => {
+    gltfs[b.key].scene.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(gltfs[b.key].scene);
     bodyScale[k] = HERO_H / Math.max(0.01, bb.max.y - bb.min.y);
   });
@@ -2363,6 +2366,9 @@ window.__arena = {
       bots: { alive: bots.filter((e) => e.alive).length, moving: bots.filter((e) => e.alive && e.spd > 0.4).length, shooting: bots.filter((e) => e.alive && e.shootT > 0).length, anims: [...new Set(bots.filter((e) => e.alive).map((e) => e.curName))] },
       dbg: { shots: dbg.shots, playerShots: dbg.playerShots, hits: dbg.hits, marks: dbg.marks, heals: dbg.heals, covers: dbg.covers, flanks: dbg.flanks },
       names: bots.map((e) => e.name),
+      outfit: { ...P.outfit, body: P.body },
+      botLooks: bots.map((e) => (e.outfit ? e.outfit.look : -1)),
+      botBodies: bots.map((e) => e.body),
       botSkins: bots.map((e) => e.skinHex),
       skills: bots.map((e) => Math.round(e.skill * 100) / 100),
       diff, bestScore, skin: entities[0].skinHex, skinIndex: playerSkin,

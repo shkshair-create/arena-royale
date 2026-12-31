@@ -65,7 +65,8 @@ anything noncommercial, and anything under AGPL.
 - Characters: six cards (each is one of the four CC0 bodies with a look skin).
   Dress: hat, hat colour, backpack, backpack colour, shades, with live preview.
   Random and Reset on both tabs. Saved on the device and used in the match.
-  Bots get a random look and dress each match.
+  Bots get a random look and dress each match. Character bodies are measured at 1.8 m
+  (they had been about twice too tall in the match and the preview).
 - Guide: first START shows seven skippable tutorial cards once (remembered on the device),
   replay from HOW TO PLAY. Hint line under the crosshair ("Find a gun - go to the
   yellow markers", "You are outside the zone - run to the circle!", "Tap PICK UP ...").

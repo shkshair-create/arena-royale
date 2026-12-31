@@ -4,7 +4,7 @@
 // FILES or any code file. Old caches are deleted on activate.
 // Code and pages (html, js, css) are network-first so a new release reaches
 // players right away; models, sounds and vendor files are cache-first.
-const CACHE = 'arena-royale-v9';
+const CACHE = 'arena-royale-v10';
 
 const FILES = [
   './',
