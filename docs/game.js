@@ -1905,6 +1905,41 @@ function setupLineup() {
     playAnim(e, e.menuAnim, 0.1);
   });
 }
+// ---------- landscape and full screen (phones). Fullscreen and the orientation lock need a tap first.
+function fullscreenOn() { return !!document.fullscreenElement; }
+function goFullscreen() {
+  const de = document.documentElement;
+  if (!de.requestFullscreen || !document.fullscreenEnabled) return Promise.reject(new Error('no fullscreen'));
+  return de.requestFullscreen({ navigationUI: 'hide' });
+}
+function lockLandscape() {
+  try {
+    if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+  } catch (err) { /* this browser cannot lock the screen: the rotate prompt covers it */ }
+}
+// the first tap on a phone tries fullscreen, then the landscape lock (both ignored if refused)
+function firstTapLandscape() {
+  if (!coarse || fullscreenOn()) return;
+  goFullscreen().then(lockLandscape).catch(() => {});
+}
+function syncFullscreenButtons() {
+  const on = fullscreenOn();
+  document.querySelectorAll('.fsbtn').forEach((b) => {
+    b.textContent = on ? 'EXIT FULL SCREEN' : 'FULL SCREEN';
+    b.style.display = document.fullscreenEnabled && coarse ? 'block' : 'none';
+  });
+}
+function toggleFullscreen() {
+  if (fullscreenOn()) { document.exitFullscreen().catch(() => {}); return; }
+  goFullscreen().then(lockLandscape).catch(() => {});
+}
+window.addEventListener('pointerdown', firstTapLandscape);
+document.addEventListener('fullscreenchange', syncFullscreenButtons);
+// a phone turned upright during a match pauses it (the rotate prompt covers the game)
+matchMedia('(orientation: portrait)').addEventListener('change', (ev) => {
+  if (ev.matches && coarse && state === 'playing') pause();
+});
+
 function bindInput() {
   window.addEventListener('keydown', (ev) => {
     if (ev.target && ev.target.tagName === 'INPUT') return;   // typing a name in the lobby
@@ -1999,6 +2034,7 @@ function bindInput() {
   holdBtn('gren', () => { grenReq = true; });
   holdBtn('scope', () => { scopeReq = true; });
   holdBtn('crouch', () => { crouchReq = true; });
+  holdBtn('swap', () => { swapReq = true; });
 
   const click = () => playFile('click', 0.4);
   $('pickbtn').addEventListener('click', () => { click(); if (state === 'playing') grabNearest(entities[0]); });
@@ -2009,6 +2045,8 @@ function bindInput() {
   $('tutagain').addEventListener('click', () => { click(); openTutorial(null); });
   $('lobbybtn').addEventListener('click', () => { click(); backToLobby(); });
   $('quitbtn').addEventListener('click', () => { click(); backToLobby(); });
+  for (const id of ['fsbtn', 'fsbtn2']) $(id).addEventListener('click', () => { click(); toggleFullscreen(); });
+  syncFullscreenButtons();
   $('resume').addEventListener('click', () => { click(); resume(); });
   $('gfx').addEventListener('click', () => {
     click();

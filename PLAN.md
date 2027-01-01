@@ -73,6 +73,16 @@ anything noncommercial, and anything under AGPL.
   Yellow beams mark the guns on the map (hidden once you have a gun, after 90 s).
   An arrow points to the nearest gun early on, and to the zone centre when outside the ring.
 
+## Phase 4 - landscape, HUD look (this release)
+- Phones play in landscape. In portrait on a touch phone a full-screen "Turn your phone sideways"
+  prompt covers the game, and any running match pauses. The first tap asks for full screen and
+  tries to lock landscape (ignored where the browser refuses). FULL SCREEN button in the lobby and pause card.
+- Lobby and touch HUD are laid out for 844x390, 740x360 and 932x430 (landscape phones). Desktop is unchanged.
+- Touch buttons use the reference art (gold ring, red glass): FIRE, GRENADE, RELOAD, JUMP, CROUCH, SWAP, HEAL,
+  and the joystick. Weapon slots are a gold pill at the top right.
+- Art for these buttons: `docs/assets/hud/*.jpg`, cropped from the reference picture the project owner
+  supplied (see Credits).
+
 ## Not done yet
 - Real phone touch feel and frame rate: checked in headless QA only.
 - Map: enterable buildings with loot, a bigger zone or a river and bridge.
@@ -86,6 +96,9 @@ anything noncommercial, and anything under AGPL.
   (CC0, see the LICENSE.txt there).
 - TinyWorlds, OpenGameArt: Different Steps (CC0).
 - three.js (MIT), vendored locally in `docs/vendor/three/`.
+- HUD button art in `docs/assets/hud/` (fire, grenade, reload, jump, crouch, swap, joystick): cropped from a
+  reference picture supplied by the project owner. Source and licence of that picture are not CC0 and are
+  not verified; replace these files with CC0 art if the licence cannot be confirmed.
 
 ## How the site is laid out
 - `docs/` is the GitHub Pages folder (branch main, folder /docs).

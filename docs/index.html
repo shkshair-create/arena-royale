@@ -87,10 +87,20 @@
   #crouch{right:136px;bottom:216px;width:56px;height:56px;font-size:10px}
   #scope{right:70px;bottom:216px;width:56px;height:56px;font-size:10px;display:none}
   #heal{left:14px;bottom:236px;width:56px;height:56px;font-size:10px;background:rgba(80,200,90,.4)}
+  #swap{right:136px;bottom:296px;width:56px;height:56px;font-size:10px}
   #reload .ring{position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px);transform:rotate(-90deg);display:none;pointer-events:none}
   #reload.busy .ring{display:block}
   #reload .ring circle{fill:none;stroke:#ffc53d;stroke-width:4;stroke-dasharray:100 100;stroke-dashoffset:0}
+  #menu .card.lobby{box-sizing:border-box;width:min(440px,94vw);max-width:none;max-height:94vh;overflow:auto;background:linear-gradient(180deg,rgba(24,34,50,.97),rgba(9,13,21,.98));text-align:center}
   @media (max-height:500px){
+    #menu .card.lobby{box-sizing:border-box;width:min(760px,96vw);max-width:none;max-height:calc(100vh - 12px);padding:12px 18px}
+    #menu .card.lobby h1{font-size:24px;margin:0}
+    #menu #tabs{margin:2px 0 6px}
+    #tab-lobby{display:grid;grid-template-columns:1fr 1fr;gap:2px 18px;align-items:center;min-height:0}
+    #tab-lobby > #play,#tab-lobby > #bestmenu,#tab-lobby > .fsbtn{grid-column:1 / -1;justify-self:center}
+    #tab-lobby .pick{margin:4px 0}
+    #pause .card,#end .card{width:min(420px,90vw);padding:14px 20px}
+    #pause h1,#end h1{font-size:26px;margin:0}
     .touch .tl{left:122px;right:auto;top:10px;text-align:left}
     .touch .tl > div:first-child{flex-direction:row;gap:6px;align-items:center}
     .touch #feed{top:8px;right:10px}
@@ -117,7 +127,13 @@
   #aimbtn{border:0;border-radius:10px;background:#3a4a5c;color:#fff;font-weight:700;font-size:13px;padding:7px 12px;margin-left:6px;cursor:pointer}
   #sens{width:55%;vertical-align:middle;accent-color:#ff8a1f}
   #sensv{margin-left:6px;font-size:13px}
-  #menu .card.lobby{width:min(440px,94vw);max-height:94vh;overflow:auto;background:linear-gradient(180deg,rgba(24,34,50,.97),rgba(9,13,21,.98));text-align:center}
+  /* phones: portrait shows a rotate prompt over everything; the game is played in landscape */
+  #rotate{display:none;position:fixed;inset:0;z-index:30;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(circle at 50% 40%,#2b1a0a 0%,#0b0806 70%);color:#ffc53d;font-weight:800;letter-spacing:1px}
+  #rotate svg{width:96px;height:96px;animation:rotphone 2.6s ease-in-out infinite}
+  #rotate p{font-size:20px;margin:18px 24px 0;color:#f4e6c8;letter-spacing:0}
+  @keyframes rotphone{0%,15%{transform:rotate(0)}45%,75%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+  @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
+  .fsbtn{display:none}
   #tabs{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;margin:4px 0 10px}
   #tabs button{border:0;border-radius:10px;background:#2a3648;color:#cfd8e6;font-weight:800;font-size:11px;padding:8px 8px;cursor:pointer}
   #tabs button.on{background:#ff8a1f;color:#1b1204}
@@ -178,6 +194,37 @@
   #tut p{font-size:16px;line-height:1.45;margin:0 0 6px}
   #dirind i{position:absolute;left:-15px;top:-150px;width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:28px solid #ff4d4d;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
 
+  /* HUD v2, landscape phones: gold-ringed red glass buttons cut from the reference art (assets/hud). Sizes scale with the screen: 1 unit = 1px at 844x390. */
+  @media (max-height:500px){
+    :root{--u:min(calc(100vw / 844), calc(100vh / 390))}
+    .touch .tbtn{background-color:transparent;background-size:100% 100%;background-repeat:no-repeat;background-position:center;border-radius:50%;box-shadow:0 0 calc(var(--u)*14) rgba(255,110,30,.5);color:transparent;font-size:0;line-height:0;padding:0;border:0;overflow:visible}
+    .touch .tbtn:active{filter:brightness(1.3)}
+    .touch .tbtn b{font-size:11px;line-height:1;display:block;position:absolute;right:calc(var(--u)*-3);top:calc(var(--u)*-3);background:#ffc53d;color:#1a1200;border-radius:9px;padding:2px 5px;min-width:16px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.6)}
+    #fire{background-image:url(assets/hud/fire.jpg);width:calc(var(--u)*116);height:calc(var(--u)*116);right:calc(var(--u)*18);bottom:calc(var(--u)*16)}
+    #fire:not(:active){animation:firepulse 2.4s ease-in-out infinite}
+    @keyframes firepulse{0%,100%{box-shadow:0 0 calc(var(--u)*10) rgba(255,90,20,.35)}50%{box-shadow:0 0 calc(var(--u)*22) rgba(255,90,20,.7)}}
+    #jump{background-image:url(assets/hud/jump.jpg);width:calc(var(--u)*56);height:calc(var(--u)*56);right:calc(var(--u)*16);bottom:calc(var(--u)*166)}
+    #reload{background-image:url(assets/hud/reload.jpg);width:calc(var(--u)*56);height:calc(var(--u)*56);right:calc(var(--u)*88);bottom:calc(var(--u)*162)}
+    #crouch{background-image:url(assets/hud/crouch.jpg);width:calc(var(--u)*52);height:calc(var(--u)*52);right:calc(var(--u)*158);bottom:calc(var(--u)*114)}
+    #gren{background-image:url(assets/hud/gren.jpg);width:calc(var(--u)*52);height:calc(var(--u)*52);right:calc(var(--u)*166);bottom:calc(var(--u)*204)}
+    #swap{background-image:url(assets/hud/swap.jpg);width:calc(var(--u)*50);height:calc(var(--u)*50);right:calc(var(--u)*219);bottom:calc(var(--u)*45)}
+    #scope{background:rgba(20,12,6,.75);box-shadow:inset 0 0 0 calc(var(--u)*3) #ffc53d,0 0 calc(var(--u)*10) rgba(255,110,30,.5);width:calc(var(--u)*52);height:calc(var(--u)*52);right:calc(var(--u)*250);bottom:calc(var(--u)*170);font-size:calc(var(--u)*10);font-weight:900;color:#ffe7a8}
+    #heal{background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.3) 0,rgba(255,255,255,0) 40%),radial-gradient(circle,#7a1208 0,#3a0704 62%,#120302 100%);border:calc(var(--u)*3) solid #ffc53d;width:calc(var(--u)*56);height:calc(var(--u)*56);left:calc(var(--u)*150);bottom:calc(var(--u)*12)}
+    #heal::before{content:"+";font-size:calc(var(--u)*34);font-weight:900;color:#ffc53d;line-height:1;text-shadow:0 0 calc(var(--u)*6) rgba(255,120,30,.8)}
+    #stick{left:calc(var(--u)*14);bottom:calc(var(--u)*12);width:calc(var(--u)*132);height:calc(var(--u)*132);background:url(assets/hud/joy.jpg) center/100% 100% no-repeat;box-shadow:none}
+    #knob{width:calc(var(--u)*50);height:calc(var(--u)*50);margin:calc(var(--u)*-25) 0 0 calc(var(--u)*-25);background:radial-gradient(circle at 36% 30%,#fff2b8 0,#ffc53d 38%,#b06f12 80%,#5a3506 100%);box-shadow:0 0 calc(var(--u)*10) rgba(255,120,30,.6),inset 0 -3px 6px rgba(0,0,0,.35)}
+    /* weapon slots: a compact gold pill top right, all five reachable */
+    .touch #wbar{left:auto;right:calc(var(--u)*10);top:calc(var(--u)*8);bottom:auto;transform:none;flex-direction:row;gap:calc(var(--u)*4);background:linear-gradient(180deg,#3a2408,#120b05);border:calc(var(--u)*2) solid #ffc53d;border-radius:999px;padding:calc(var(--u)*4);box-shadow:0 0 calc(var(--u)*12) rgba(255,110,30,.45)}
+    .touch .wslot{width:calc(var(--u)*46);height:calc(var(--u)*38);border-radius:999px;background:rgba(0,0,0,.6);box-shadow:inset 0 0 0 calc(var(--u)*1.5) rgba(255,197,61,.55)}
+    .touch .wslot.on{background:linear-gradient(180deg,#ffd76a,#d9911a);color:#1a1200;box-shadow:inset 0 0 0 calc(var(--u)*2) #fff4c2,0 0 calc(var(--u)*8) rgba(255,200,80,.7)}
+    .touch .wslot .ic{width:calc(var(--u)*30);height:calc(var(--u)*14);fill:#ffc53d}
+    .touch .wslot.on .ic{fill:#1a1200}
+    .touch .wslot .am{font-size:calc(var(--u)*9);bottom:calc(var(--u)*1)}
+    .touch #feed{top:calc(var(--u)*62);right:calc(var(--u)*10)}
+    .touch #feed div:nth-child(n+4){display:none}
+    .touch #toast{top:calc(var(--u)*62)}
+    .touch .pickbtn{background:linear-gradient(180deg,#ffe07a,#e0a020);box-shadow:0 0 calc(var(--u)*14) rgba(255,120,30,.55),0 3px 0 #8a5a08;bottom:calc(var(--u)*78)}
+  }
 </style>
 </head>
 <body>
@@ -222,6 +269,7 @@
   <button class="tbtn" id="gren">GRENADE<b id="grb">1</b></button>
   <button class="tbtn" id="scope">SCOPE</button>
   <button class="tbtn" id="crouch">CROUCH</button>
+  <button class="tbtn" id="swap" aria-label="Swap gun">SWAP</button>
   <div id="stick"><div id="knob"></div></div>
 </div>
 
@@ -231,6 +279,11 @@
     <div id="bar"><div id="barin"></div></div>
     <p id="loadtxt">Loading 0%</p>
   </div>
+</div>
+
+<div id="rotate" aria-live="polite">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="30" y="8" width="40" height="84" rx="9" fill="none" stroke="#ffc53d" stroke-width="6"/><rect x="36" y="18" width="28" height="60" rx="3" fill="#ffc53d" opacity=".25"/><path d="M8 50a42 42 0 0 1 12-29" fill="none" stroke="#ff8a1f" stroke-width="6" stroke-linecap="round"/><path d="M92 50a42 42 0 0 1-12 29" fill="none" stroke="#ff8a1f" stroke-width="6" stroke-linecap="round"/></svg>
+  <p>Turn your phone sideways to play</p>
 </div>
 
 <div id="menu" class="overlay hidden">
@@ -251,6 +304,7 @@
       <div class="pick"><span>Bots</span><div class="botn"><button id="botdn" aria-label="fewer bots">-</button><b id="botv">Bots: 19</b><button id="botup" aria-label="more bots">+</button></div></div>
       <div class="pick"><span>Your colour</span><div id="skins"></div></div>
       <button class="btn start" id="play">START</button>
+      <button class="btn alt fsbtn" id="fsbtn" type="button">FULL SCREEN</button>
       <p id="bestmenu"></p>
     </div>
     <div id="pvbox" class="hidden"><canvas id="pv"></canvas></div>
@@ -288,7 +342,7 @@
       </div>
       <button class="btn alt" id="tutagain" type="button">SHOW THE TUTORIAL AGAIN</button>
     </div>
-    <p class="credit">Art: Kenney (CC0). Sounds: Kenney, OpenGameArt (CC0). Built with three.js.</p>
+    <p class="credit">Art: Kenney (CC0). HUD button art: project reference picture (licence to confirm). Sounds: Kenney, OpenGameArt (CC0). Built with three.js.</p>
   </div>
 </div>
 
@@ -306,6 +360,7 @@
   <div class="card">
     <h1>PAUSED</h1>
     <button class="btn" id="resume">CONTINUE</button>
+    <button class="btn alt fsbtn" id="fsbtn2" type="button">FULL SCREEN</button>
     <button class="btn alt" id="quitbtn">BACK TO LOBBY</button>
   </div>
 </div>

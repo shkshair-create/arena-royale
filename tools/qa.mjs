@@ -578,7 +578,7 @@ try {
   await phone.screenshot({ path: path.join(outDir, '08-phone-play.png') });
 
   // HUD layout: no two HUD pieces may overlap, in portrait and landscape phone sizes
-  const hudIds = ['zonet', 'alive', 'kills', 'mini', 'feed', 'wbar', 'fire', 'jump', 'reload', 'heal', 'gren', 'stick', 'crouch', 'scope', 'toast'];
+  const hudIds = ['zonet', 'alive', 'kills', 'mini', 'feed', 'wbar', 'fire', 'jump', 'reload', 'heal', 'gren', 'stick', 'crouch', 'swap', 'scope', 'toast'];
   const overlapList = async (label) => {
     const boxes = await ev(phone, (list) => list.map((id) => { const el = document.getElementById(id); if (!el || getComputedStyle(el).display === 'none' || (el.id === 'scope' && getComputedStyle(document.getElementById('scope')).display === 'none')) return null; const r = el.getBoundingClientRect(); return { id, x: r.left, y: r.top, w: r.width, h: r.height }; }).filter(Boolean), hudIds);
     const clashes = [];
@@ -615,6 +615,42 @@ try {
   await ev(phone, () => window.__arena.advance(0.3));
   await phone.screenshot({ path: path.join(outDir, '18-phone-portrait-play.png') });
   await ev(phone, () => window.__arena.god(false));
+
+  // ---------- landscape sizes (740x360, 932x430): HUD without overlaps, lobby fits, rotate prompt in portrait
+  for (const [w, h] of [[740, 360], [932, 430]]) {
+    await phone.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await wait(600);
+    await ev(phone, () => window.__arena.advance(0.3));
+    await overlapList(w + 'x' + h);
+    await phone.screenshot({ path: path.join(outDir, `hud-${w}x${h}.png`) });
+  }
+  await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await wait(600);
+  const rotShown = await ev(phone, () => getComputedStyle(document.getElementById('rotate')).display !== 'none');
+  check('portrait phone shows the rotate prompt over the match', rotShown);
+  await phone.screenshot({ path: path.join(outDir, 'rotate-portrait-390x844.png') });
+  await ev(phone, () => window.__arena.advance(0.1));
+  const pausedOnTurn = await stats(phone);
+  check('turning a phone upright during a match pauses it', pausedOnTurn.state === 'paused', `state ${pausedOnTurn.state}`);
+
+  // lobby on landscape phones: the card and START fit at each size
+  for (const [w, h] of [[844, 390], [740, 360], [932, 430]]) {
+    const lp = await browser.newPage();
+    watch(lp, 'lobby-' + w);
+    await lp.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    await lp.evaluateOnNewDocument(() => localStorage.setItem('arena-tut', '1'));
+    await lp.goto(base, { waitUntil: 'domcontentloaded', timeout: 180000 });
+    await lp.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
+    await wait(800);
+    const fitL = await ev(lp, () => {
+      const c = document.querySelector('#menu .card.lobby').getBoundingClientRect();
+      const p = document.getElementById('play').getBoundingClientRect();
+      return { cardOk: c.left >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight, playOk: p.width > 60 && p.top >= 0 && p.bottom <= innerHeight && p.right <= innerWidth };
+    });
+    check('lobby fits the landscape phone ' + w + 'x' + h, fitL.cardOk && fitL.playOk, JSON.stringify(fitL));
+    await lp.screenshot({ path: path.join(outDir, `lobby-${w}x${h}.png`) });
+    await lp.close();
+  }
 
   // ---------- first-run tutorial (fresh device), guide hints and HOW TO PLAY replay
   const tp = await bootPage({ tag: 'tutorial', tutorial: true });

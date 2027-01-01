@@ -4,12 +4,19 @@
 // FILES or any code file. Old caches are deleted on activate.
 // Code and pages (html, js, css) are network-first so a new release reaches
 // players right away; models, sounds and vendor files are cache-first.
-const CACHE = 'arena-royale-v10';
+const CACHE = 'arena-royale-v12';
 
 const FILES = [
   './',
   './index.html',
   './game.js',
+  './assets/hud/fire.jpg',
+  './assets/hud/gren.jpg',
+  './assets/hud/reload.jpg',
+  './assets/hud/jump.jpg',
+  './assets/hud/crouch.jpg',
+  './assets/hud/swap.jpg',
+  './assets/hud/joy.jpg',
   './vendor/three/build/three.module.min.js',
   './vendor/three/examples/jsm/loaders/GLTFLoader.js',
   './vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
