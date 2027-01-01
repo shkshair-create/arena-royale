@@ -216,6 +216,142 @@ const bodyScale = [];          // per body: scale that makes it HERO_H tall
 const lookTex = [];            // per look: texture or null
 const EXTRA_LOADS = BODY_LIST.filter((b) => b.file).length + LOOK_LIST.filter((l) => l.file).length;
 playerOutfit = loadOutfit();
+// ---------- money: coins, wallet and shop. Free in-game currency only; nothing is bought with real money.
+const COIN_KILL = 25, COIN_CASH = 10, COIN_BOT_DROP = 20;
+const CHAR_PRICE = [0, 100, 150, 100, 120, 0];      // Rookie and Plain Joe are starters
+const HAT_PRICE = [0, 60, 80, 150];
+const COL_PRICE = 30, GUN_PRICE = 120;
+const GUN_PAINTS = [
+  { key: 'orange', name: 'Orange', hex: 0xff8a1f, price: 0 },
+  { key: 'gold', name: 'Gold', hex: 0xffc53d, price: GUN_PRICE },
+  { key: 'red', name: 'Red', hex: 0xe0413a, price: GUN_PRICE },
+  { key: 'blue', name: 'Blue', hex: 0x3a7bd5, price: GUN_PRICE },
+  { key: 'white', name: 'White', hex: 0xf4f4f4, price: GUN_PRICE },
+];
+// Items with a price. Price 0 is a starter item (always owned). Anything not listed here is free.
+const ITEMS = {};
+const addItem = (id, cat, name, price) => { ITEMS[id] = { id, cat, name, price }; };
+CHARS.forEach((c, k) => addItem('char:' + k, 'Characters', c.name, CHAR_PRICE[k]));
+HAT_LIST.forEach((n, k) => { if (k) addItem('hat:' + k, 'Hats', n, HAT_PRICE[k]); });
+addItem('bag:1', 'Accessories', 'Backpack', 90);
+addItem('shades:1', 'Accessories', 'Shades', 50);
+SKINS.forEach((s, k) => addItem('col:' + k, 'Colours', s.name, k === 0 ? 0 : COL_PRICE));
+GUN_PAINTS.forEach((g) => addItem('gun:' + g.key, 'Weapon colours', g.name, g.price));
+let wallet = Math.max(0, Math.floor(+localStorage.getItem('arena-coins') || 0));
+let ownedSet = new Set();
+try { ownedSet = new Set(JSON.parse(localStorage.getItem('arena-owned') || '[]')); } catch (err) { ownedSet = new Set(); }
+let gunPaint = localStorage.getItem('arena-gunpaint') || 'orange';
+if (!GUN_PAINTS.some((g) => g.key === gunPaint)) gunPaint = 'orange';
+let matchCoins = 0;                                  // coins earned in the current round (HUD and summary)
+// First run with the shop: what the player already wears and picked is theirs.
+if (localStorage.getItem('arena-owned') === null) {
+  const o = playerOutfit;
+  ['char:' + o.char, 'hat:' + o.hat, 'bag:' + o.bag, 'shades:' + o.shades, 'col:' + o.hatc, 'col:' + o.bagc, 'col:' + playerSkin]
+    .forEach((id) => ownedSet.add(id));
+  localStorage.setItem('arena-owned', JSON.stringify([...ownedSet]));
+}
+function owns(id) { const it = ITEMS[id]; return !it || it.price === 0 || ownedSet.has(id); }
+function priceOf(id) { return ITEMS[id] ? ITEMS[id].price : 0; }
+function outfitId(key, k) {
+  if (key === 'char') return 'char:' + k;
+  if (key === 'hat' || key === 'bag' || key === 'shades') return key + ':' + k;
+  if (key === 'hatc' || key === 'bagc') return 'col:' + k;
+  return null;
+}
+function saveWallet() {
+  localStorage.setItem('arena-coins', String(wallet));
+  localStorage.setItem('arena-owned', JSON.stringify([...ownedSet]));
+}
+function addCoins(n) {
+  wallet += n; matchCoins += n;
+  localStorage.setItem('arena-coins', String(wallet));
+}
+function paintHex() { return (GUN_PAINTS.find((g) => g.key === gunPaint) || GUN_PAINTS[0]).hex; }
+// The player's own gun gets the chosen accent colour (the orange parts). Bots and loot keep the default.
+const gunPaintMat = new THREE.MeshToonMaterial({ color: 0xff8a1f, gradientMap: gradTex });
+function paintGuns(root) {
+  gunPaintMat.color.setHex(paintHex());
+  root.traverse((o) => { if (o.isMesh && (o.material === gunAcc || o.material === gunPaintMat)) o.material = gunPaintMat; });
+}
+function lobbyMsg(t) { const el = document.getElementById('lobbymsg'); if (el) el.textContent = t; }
+function isEquipped(id) {
+  const [cat, v] = id.split(':'), k = +v;
+  if (cat === 'char') return playerOutfit.char === k;
+  if (cat === 'hat' || cat === 'bag' || cat === 'shades') return playerOutfit[cat] === k;
+  if (cat === 'col') return playerSkin === k;
+  if (cat === 'gun') return gunPaint === v;
+  return false;
+}
+// Wear an item you own (no coins spent). Outfit parts go through setOutfit so the character updates at once.
+function equipItem(id) {
+  const [cat, v] = id.split(':');
+  if (cat === 'char' || cat === 'hat' || cat === 'bag' || cat === 'shades') setOutfit({ [cat]: +v });
+  else if (cat === 'col') { playerSkin = +v; localStorage.setItem('arena-skin', String(playerSkin)); setSkin(entities[0], SKINS[playerSkin].hex); }
+  else if (cat === 'gun') { gunPaint = v; localStorage.setItem('arena-gunpaint', v); paintGuns(entities[0].gunRoot); }
+}
+// Buy with coins (if not owned yet), then wear it.
+function buyItem(id) {
+  const it = ITEMS[id];
+  if (!it) return;
+  if (!owns(id)) {
+    if (wallet < it.price) { click(); lobbyMsg('Not enough coins. You need ' + (it.price - wallet) + ' more. Play a round to earn coins.'); return; }
+    wallet -= it.price;
+    ownedSet.add(id);
+    saveWallet();
+    playFile('ok', 0.5);
+    lobbyMsg('Bought ' + it.name + ' for ' + it.price + ' coins.');
+  } else {
+    click();
+  }
+  equipItem(id);
+  renderShop();
+  renderWallet();
+  refreshPicks();
+}
+// Random picks only choose items the player owns.
+function pickOwned(key, n) {
+  const ok = [];
+  for (let k = 0; k < n; k++) if (owns(outfitId(key, k))) ok.push(k);
+  return ok[Math.floor(Math.random() * ok.length)];
+}
+function renderWallet() {
+  const a = document.getElementById('walletlobby');
+  if (a) a.textContent = 'Coins: ' + wallet;
+  const b = document.getElementById('walletshop');
+  if (b) b.textContent = 'Your coins: ' + wallet;
+}
+const SHOP_ORDER = ['Characters', 'Hats', 'Accessories', 'Colours', 'Weapon colours'];
+function renderShop() {
+  renderWallet();
+  const box = document.getElementById('shoplist');
+  if (!box) return;
+  box.innerHTML = '';
+  for (const cat of SHOP_ORDER) {
+    const list = Object.values(ITEMS).filter((it) => it.cat === cat);
+    if (!list.length) continue;
+    const h = document.createElement('h3');
+    h.className = 'shopcat';
+    h.textContent = cat;
+    box.appendChild(h);
+    for (const it of list) {
+      const owned = owns(it.id), eq = owned && isEquipped(it.id);
+      const row = document.createElement('div');
+      row.className = 'shoprow' + (owned ? '' : ' locked');
+      const name = document.createElement('span');
+      name.innerHTML = '<b></b><small></small>';
+      name.querySelector('b').textContent = it.name;
+      name.querySelector('small').textContent = it.price === 0 ? 'Free' : owned ? 'Owned' : 'Locked - ' + it.price + ' coins';
+      const btn = document.createElement('button');
+      btn.className = 'buy' + (eq ? ' on' : '');
+      if (eq) { btn.textContent = 'Wearing'; btn.disabled = true; }
+      else if (owned) { btn.textContent = 'Wear'; btn.addEventListener('click', () => buyItem(it.id)); }
+      else { btn.textContent = 'Buy ' + it.price; btn.addEventListener('click', () => buyItem(it.id)); }
+      row.appendChild(name);
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
+  }
+}
 const SOUND_FILES = {
   wood: 'sounds/wood01.ogg', stone: 'sounds/stone01.ogg', gravel: 'sounds/gravel.ogg', leaves: 'sounds/leaves01.ogg',
   click: 'sounds/click_001.wav', ok: 'sounds/confirmation_001.wav', drop: 'sounds/drop_001.wav', err: 'sounds/error_001.wav',
@@ -397,6 +533,142 @@ function randPointIn(r) {
   return { x: Math.cos(a) * d, z: Math.sin(a) * d };
 }
 
+// ---------- houses: walls with a door gap, windows, furniture and loot inside. Same flat toon look, built from boxes.
+const houses = [];   // {x,z,hw,hd,big,roof,roofMat}
+const HOUSE_COL = { wall: 0xeadfc6, trim: 0x9c8a6a, floor: 0xb98a52, roof: 0xb7382f, glass: 0x9fd8ff, table: 0x8b5a2b, bed: 0xb33a3a, cab: 0x6f7780, crate: 0x6b7a3a };
+const houseMats = {};
+function houseMat(col) {
+  if (!houseMats[col]) houseMats[col] = new THREE.MeshToonMaterial({ color: col, gradientMap: gradTex });
+  return houseMats[col];
+}
+const HOUSE_T = 0.3, HOUSE_H = 3.2, DOOR_W = 1.4;
+function insideHouse(h, x, z, pad = 0) {
+  return Math.abs(x - h.x) < h.hw - HOUSE_T - pad && Math.abs(z - h.z) < h.hd - HOUSE_T - pad;
+}
+// Merge many boxes into one mesh per colour (few draw calls per house).
+function mergeBoxes(list, matFor) {
+  const grp = new THREE.Group();
+  const byCol = new Map();
+  for (const b of list) {
+    if (!byCol.has(b.col)) byCol.set(b.col, []);
+    byCol.get(b.col).push(b);
+  }
+  for (const [col, items] of byCol) {
+    const pos = [], nor = [];
+    for (const b of items) {
+      const g = new THREE.BoxGeometry(b.w, b.h, b.d).toNonIndexed();
+      g.translate(b.x, b.y, b.z);
+      const p = g.attributes.position.array, n = g.attributes.normal.array;
+      for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); }
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    const mesh = new THREE.Mesh(geo, matFor(col));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    grp.add(mesh);
+  }
+  return grp;
+}
+// Walls (solid, returned as footprints), and the visual pieces: floor, windows, door lintel, partition.
+function housePlan(x, z, hw, hd, big, vis) {
+  const T = HOUSE_T, H = HOUSE_H, solid = [];
+  const wall = (x0, x1, z0, z1) => {
+    solid.push({ minx: x0, maxx: x1, minz: z0, maxz: z1 });
+    vis.push({ x: (x0 + x1) / 2, y: H / 2, z: (z0 + z1) / 2, w: x1 - x0, h: H, d: z1 - z0, col: HOUSE_COL.wall });
+  };
+  wall(x - hw, x + hw, z - hd, z - hd + T);                          // back wall
+  wall(x - hw, x - DOOR_W / 2, z + hd - T, z + hd);                  // front wall, left of the door
+  wall(x + DOOR_W / 2, x + hw, z + hd - T, z + hd);                  // front wall, right of the door
+  wall(x - hw, x - hw + T, z - hd + T, z + hd - T);                  // west wall
+  wall(x + hw - T, x + hw, z - hd + T, z + hd - T);                  // east wall
+  vis.push({ x, y: 2.75, z: z + hd - T / 2, w: DOOR_W + 0.3, h: 0.9, d: T + 0.06, col: HOUSE_COL.trim }); // door lintel
+  // windows: glass set into the walls (the wall stays solid behind them)
+  const wins = hw > 4.5 ? [-0.55, 0.55] : [0];
+  for (const f of wins) {
+    vis.push({ x: x + f * hw, y: 1.9, z: z - hd + T / 2, w: 0.95, h: 0.9, d: T + 0.06, col: HOUSE_COL.glass });
+    vis.push({ x: x - hw + T / 2, y: 1.9, z: z + f * hd * 0.7, w: T + 0.06, h: 0.9, d: 0.95, col: HOUSE_COL.glass });
+    vis.push({ x: x + hw - T / 2, y: 1.9, z: z + f * hd * 0.7, w: T + 0.06, h: 0.9, d: 0.95, col: HOUSE_COL.glass });
+  }
+  vis.push({ x, y: 0.05, z, w: 2 * hw - 2 * T, h: 0.1, d: 2 * hd - 2 * T, col: HOUSE_COL.floor });
+  if (big) {
+    // a partition with a doorway makes two rooms
+    const gx = x + hw * 0.35;
+    wall(x - hw + T, gx - DOOR_W / 2, z - T / 2, z + T / 2);
+    wall(gx + DOOR_W / 2, x + hw - T, z - T / 2, z + T / 2);
+  }
+  return solid;
+}
+const FURN = [
+  { k: 'table', w: 1.2, d: 0.8, h: 0.8, col: HOUSE_COL.table },
+  { k: 'bed', w: 1.0, d: 2.0, h: 0.55, col: HOUSE_COL.bed },
+  { k: 'cab', w: 0.8, d: 0.5, h: 1.6, col: HOUSE_COL.cab },
+  { k: 'crate', w: 0.7, d: 0.7, h: 0.7, col: HOUSE_COL.crate },
+];
+function furnishHouse(h, vis, n) {
+  for (let i = 0, placed = 0; placed < n && i < 60; i++) {
+    const f = FURN[Math.floor(Math.random() * FURN.length)];
+    const x = h.x + rand(-(h.hw - HOUSE_T - 0.9), h.hw - HOUSE_T - 0.9);
+    const z = h.z + rand(-(h.hd - HOUSE_T - 0.9), h.hd - HOUSE_T - 0.9);
+    if (Math.abs(x - h.x) < DOOR_W / 2 + 0.9 && z > h.z + h.hd - 2.4) continue;   // keep the doorway clear
+    if (!isClear(x, z, Math.max(f.w, f.d) / 2 + 0.3)) continue;
+    const box = { minx: x - f.w / 2, maxx: x + f.w / 2, minz: z - f.d / 2, maxz: z + f.d / 2 };
+    addBox(box, h.grp, f.h);
+    vis.push({ x, y: f.h / 2, z, w: f.w, h: f.h, d: f.d, col: f.col });
+    placed++;
+  }
+}
+function buildHouses() {
+  const plans = [[3.4, 2.8, false], [3.1, 2.6, false], [3.6, 3.0, false], [3.0, 2.5, false], [5.6, 4.4, true], [5.2, 4.2, true]];
+  for (const [hw, hd, big] of plans) {
+    for (let tries = 0; tries < 500; tries++) {
+      const a = LR() * TAU, rad = 26 + LR() * 125;
+      const x = Math.cos(a) * rad, z = Math.sin(a) * rad;
+      if (Math.hypot(x, z) > MAP_R - 18) continue;
+      const fp = { minx: x - hw - 0.3, maxx: x + hw + 0.3, minz: z - hd - 0.3, maxz: z + hd + 0.3 };
+      if (overlapsFp(fp, 2.5)) continue;
+      const h = { x, z, hw, hd, big, roof: null, roofMat: null, grp: null };
+      const vis = [];
+      const solid = housePlan(x, z, hw, hd, big, vis);
+      h.grp = new THREE.Group();
+      for (const s of solid) addBox(s, h.grp, HOUSE_H);
+      furnishHouse(h, vis, big ? 5 : 3);
+      const body = mergeBoxes(vis, (c) => houseMat(c));
+      h.grp.add(body);
+      world.add(h.grp);
+      h.roofMat = new THREE.MeshToonMaterial({ color: HOUSE_COL.roof, gradientMap: gradTex, transparent: true, opacity: 1 });
+      h.roof = mergeBoxes([{ x, y: HOUSE_H + 0.15, z, w: 2 * hw + 0.4, h: 0.3, d: 2 * hd + 0.4, col: HOUSE_COL.roof }], () => h.roofMat);
+      world.add(h.roof);
+      houses.push(h);
+      buildings.push({ x, z });
+      break;
+    }
+  }
+}
+// Roofs fade to see-through while the player is inside that house.
+function updateRoofs(dt) {
+  const P = entities[0];
+  if (!P) return;
+  for (const h of houses) {
+    const want = insideHouse(h, P.x, P.z, 0.2) ? 0.12 : 1;
+    h.roofMat.opacity += (want - h.roofMat.opacity) * Math.min(1, dt * 8);
+    h.roof.visible = h.roofMat.opacity > 0.03;
+  }
+}
+// Walking route for bots: a goal inside a house is reached through its door (and back out).
+function houseRoute(e, gx, gz) {
+  for (const h of houses) {
+    const inE = insideHouse(h, e.x, e.z, 0.05), inG = insideHouse(h, gx, gz, 0.05);
+    if (inE === inG) continue;
+    const out = { x: h.x, z: h.z + h.hd + 0.7 }, inn = { x: h.x, z: h.z + h.hd - 0.8 };
+    if (inE) return e.z > h.z + h.hd - 1.4 ? out : inn;            // leaving: walk to the door, then out
+    return e.z < h.z + h.hd + 1.0 ? inn : out;                      // entering: line up outside, then in
+  }
+  return { x: gx, z: gz };
+}
+
 function buildMap() {
   const grass = new THREE.MeshToonMaterial({ color: 0x7cbb55, gradientMap: gradTex });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(MAP_R, 72), grass);
@@ -442,6 +714,8 @@ function buildMap() {
     buildings.push({ x, z });
     nb++;
   }
+
+  buildHouses();
 
   // trees (every other one is a far LOD that Low quality hides)
   const tKeys = ['tree_default', 'tree_fat', 'tree_oak', 'tree_palmTall', 'tree_pineRoundA', 'tree_pineTallA', 'tree-large'];
@@ -552,6 +826,11 @@ function lootMesh(type, kind) {
     add(0.55, 0.3, 0.42, lootMat.white, 0, 0, 0);
     add(0.12, 0.32, 0.44, lootMat.red, 0, 0, 0);
     add(0.44, 0.32, 0.12, lootMat.red, 0, 0, 0);
+  } else if (type === 'cash') {
+    // a small cash stack with a gold coin on top
+    add(0.5, 0.12, 0.32, lootMat.olive, 0, 0, 0);
+    add(0.34, 0.05, 0.22, lootMat.light, 0, 0.09, 0);
+    add(0.2, 0.08, 0.2, lootMat.yellow, 0, 0.16, 0);
   } else {
     add(0.5, 0.42, 0.36, lootMat.blue, 0, 0, 0);
     add(0.3, 0.1, 0.4, lootMat.light, 0, 0.26, 0);
@@ -565,7 +844,7 @@ function spawnLoot() {
   const plan = [
     ['smg', 6], ['rifle', 6], ['shotgun', 4], ['sniper', 3],
     ['ammo', 14, 'light'], ['ammo', 10, 'heavy'], ['ammo', 8, 'shell'],
-    ['medkit', 14], ['armour', 12], ['grenade', 8],
+    ['medkit', 14], ['armour', 12], ['grenade', 8], ['cash', 24],
   ];
   for (const [type, n, kind] of plan) {
     for (let i = 0; i < n; i++) {
@@ -586,6 +865,30 @@ function spawnLoot() {
       loots.push({ type, kind, x, z, obj, taken: false, ph: Math.random() * TAU });
     }
   }
+  // loot inside each house: a few guns, medkits, ammo and coins
+  const inside = [['medkit'], ['ammo', 'light'], ['cash'], ['smg'], ['shotgun'], ['armour'], ['ammo', 'heavy']];
+  for (const h of houses) {
+    for (let i = 0, n = h.big ? 4 : 2; i < n; i++) {
+      const [type, kind] = inside[Math.floor(Math.random() * inside.length)];
+      let x = h.x, z = h.z;
+      for (let tries = 0; tries < 40; tries++) {
+        x = h.x + rand(-(h.hw - HOUSE_T - 0.7), h.hw - HOUSE_T - 0.7);
+        z = h.z + rand(-(h.hd - HOUSE_T - 0.7), h.hd - HOUSE_T - 0.7);
+        if (insideHouse(h, x, z, 0.4) && isClear(x, z, 0.35)) break;
+      }
+      const obj = lootMesh(type, kind);
+      obj.position.set(x, 0.25, z);
+      world.add(obj);
+      loots.push({ type, kind, x, z, obj, taken: false, ph: Math.random() * TAU });
+    }
+  }
+}
+// Coins dropped where a bot fell. kind holds the coin value.
+function dropCash(x, z, value) {
+  const obj = lootMesh('cash', value);
+  obj.position.set(x, 0.25, z);
+  world.add(obj);
+  loots.push({ type: 'cash', kind: value, x, z, obj, taken: false, ph: Math.random() * TAU });
 }
 
 // ---------- guns (built from simple shapes, barrel along +Z)
@@ -1179,6 +1482,8 @@ function kill(t, src) {
   else addFeed(`${t.name} was caught by the ring`);
   playAnim(t, 'Death', 0.1, true);
   if (src && src.isPlayer) tone(520, 1040, 0.22, 'triangle', 0.18);
+  if (src && src.isPlayer && src !== t) { addCoins(COIN_KILL); toast('+' + COIN_KILL + ' coins for the kill', 1.4); }
+  if (!t.isPlayer) dropCash(t.x, t.z, COIN_BOT_DROP);                        // a bot drops coins where it fell
   if (t.isPlayer) { endMatch('lose', t.rank); return; }
   if (entities[0].alive && aliveCount() === 1) endMatch('win');
 }
@@ -1202,11 +1507,15 @@ function camUpdate() {
   camAim.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
   const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
   const pivot = new THREE.Vector3(P.x, P.y + 1.5 - 0.55 * P.crouchT, P.z);
-  const eyeWant = pivot.clone().addScaledVector(camAim, -3.4).addScaledVector(right, 0.6);
+  // inside a house the camera rises and backs off so the room reads; the roof has already faded
+  const indoors = houses.some((h) => insideHouse(h, P.x, P.z, 0));
+  const eyeWant = indoors
+    ? pivot.clone().addScaledVector(camAim, -3.0).addScaledVector(right, 0.4).add(new THREE.Vector3(0, 1.3, 0))
+    : pivot.clone().addScaledVector(camAim, -3.4).addScaledVector(right, 0.6);
   const back = eyeWant.clone().sub(pivot);
   const L = back.length();
   back.divideScalar(L || 1);
-  const t = obstT(pivot.x, pivot.y, pivot.z, back.x, back.y, back.z, L);
+  const t = indoors ? L : obstT(pivot.x, pivot.y, pivot.z, back.x, back.y, back.z, L);
   const dist = t < L ? Math.max(0.6, t - 0.25) : L;
   camEye = pivot.clone().addScaledVector(back, dist);
   camTarget = pivot.clone().addScaledVector(camAim, 60);
@@ -1469,7 +1778,8 @@ function botUpdate(e, dt) {
     }
     e.face = lerpAng(e.face, Math.atan2(-dx, -dz), 1 - Math.exp(-8 * dt));
   } else if (e.goal) {
-    gx = e.goal.x; gz = e.goal.z; spd = 5.2;
+    const rt = houseRoute(e, e.goal.x, e.goal.z);
+    gx = rt.x; gz = rt.z; spd = 5.2;
   }
   let mvx = 0, mvz = 0;
   if (gx !== null) {
@@ -1529,6 +1839,10 @@ function pickup(e, it) {
   } else if (it.type === 'medkit') {
     e.meds = Math.min(e.isPlayer ? PLAYER_MEDS : 2, e.meds + 1);   // the player and bots carry medkits to use later
     msg = 'Medkit';
+  } else if (it.type === 'cash') {
+    const v = it.kind || COIN_CASH;
+    addCoins(v);
+    msg = v + ' coins';
   } else {
     e.armour = Math.min(100, e.armour + 50);
     msg = 'Armour';
@@ -1540,6 +1854,7 @@ function pickup(e, it) {
 }
 // Bots leave grenades alone for now. The player only takes one when there is room.
 function wantsLoot(e, it) {
+  if (it.type === 'cash') return e.isPlayer;                                  // coins are the player's money only
   if (WEAPONS[it.type] && e.isPlayer && !e.w[it.type].owned) return false;   // the player picks up new guns with PICK UP or E
   if (it.type === 'grenade') return e.isPlayer && e.gren < GREN_CAP;
   if (it.type === 'medkit') return e.meds < (e.isPlayer ? PLAYER_MEDS : 2);
@@ -1597,6 +1912,8 @@ function startMatch() {
   recoilOff = 0; mouseFire = false; touchFire = false;
   matchT = 0; crossT = 0; hurtA = 0; toastT = 0; feed = []; renderFeed();
   hitMarkT = 0; dirT = 0; crouchReq = false;
+  matchCoins = 0;
+  paintGuns(entities[0].gunRoot);
   state = 'playing';
   $('menu').classList.add('hidden');
   $('end').classList.add('hidden');
@@ -1617,6 +1934,9 @@ function endMatch(kind, rank) {
   const score = P.kills * 100 + Math.floor(matchT) + (kind === 'win' ? 300 : 0);
   const isBest = score > bestScore;
   if (isBest) { bestScore = score; localStorage.setItem('arena-best', String(score)); }
+  // placement coins: winning pays most, then the higher finishes, time-up alive pays a middle amount
+  const placeCoins = kind === 'win' ? 150 : kind === 'lose' ? (rank <= 3 ? 60 : rank <= 10 ? 25 : 10) : 40;
+  addCoins(placeCoins);
   bump('arena-matches', 1);
   if (kind === 'win') bump('arena-wins', 1);
   bump('arena-kills', P.kills);
@@ -1628,6 +1948,7 @@ function endMatch(kind, rank) {
   $('endsub').textContent = sub;
   $('endsum').textContent = `Kills ${P.kills}   Survived ${fmtTime(matchT)}   ${placeTxt}`;
   $('endscore').textContent = `Score ${score}   Best ${bestScore}` + (isBest ? '  (new best!)' : '');
+  $('endcoins').textContent = `Coins earned ${matchCoins}   (kills, loot and place)   Wallet ${wallet}`;
   $('bestmenu').textContent = 'Best score: ' + bestScore;
   $('end').classList.remove('hidden');
   $('hud').classList.add('hidden');
@@ -1741,6 +2062,7 @@ function updateHud(dt) {
     const P = entities[0];
     setText('alive', aliveCount() + ' alive');
     setText('kills', 'Kills ' + P.kills);
+    setText('coinv', wallet);
     setText('zonet', zoneText());
     $('zonet').classList.toggle('warn', ZONE.some((p) => matchT >= p.at && matchT < p.at + p.dur));
     $('hpbar').style.width = clamp(P.hp, 0, 100) + '%';
@@ -2062,6 +2384,7 @@ function bindInput() {
     b.title = s.name;
     b.setAttribute('aria-label', 'Skin: ' + s.name);
     b.addEventListener('click', () => {
+      if (!owns('col:' + k)) { click(); lobbyMsg('Locked. Buy it in the SHOP for ' + priceOf('col:' + k) + ' coins.'); return; }
       click();
       playerSkin = k;
       localStorage.setItem('arena-skin', String(k));
@@ -2077,10 +2400,9 @@ function bindInput() {
   buildOptRow('bags', ['None', 'Backpack'], 'bag');
   buildOptRow('bagcs', SKINS.map((c) => c.name), 'bagc', true);
   buildOptRow('shades', ['Off', 'On'], 'shades');
-  const rn = (n) => Math.floor(Math.random() * n);
-  $('rchars').addEventListener('click', () => { click(); setOutfit({ char: rn(CHARS.length) }); });
+  $('rchars').addEventListener('click', () => { click(); setOutfit({ char: pickOwned('char', CHARS.length) }); });
   $('zchars').addEventListener('click', () => { click(); setOutfit({ char: 0 }); });
-  $('rdress').addEventListener('click', () => { click(); setOutfit({ hat: rn(HAT_LIST.length), hatc: rn(SKINS.length), bag: rn(2), bagc: rn(SKINS.length), shades: rn(2) }); });
+  $('rdress').addEventListener('click', () => { click(); setOutfit({ hat: pickOwned('hat', HAT_LIST.length), hatc: pickOwned('hatc', SKINS.length), bag: pickOwned('bag', 2), bagc: pickOwned('bagc', SKINS.length), shades: pickOwned('shades', 2) }); });
   $('zdress').addEventListener('click', () => { click(); setOutfit({ hat: 0, hatc: 0, bag: 0, bagc: 0, shades: 0 }); });
   for (const b of $('diffs').querySelectorAll('button')) {
     b.addEventListener('click', () => {
@@ -2148,6 +2470,8 @@ function showTab(name) {
   setShowcase(name === 'chars' || name === 'dress');
   if (name === 'weapons') renderWeapons();
   if (name === 'stats') renderStats();
+  if (name === 'shop') renderShop();
+  if (name === 'dress' || name === 'chars' || name === 'lobby') lobbyMsg('');
 }
 // Characters and Dress tabs: the player moves into the preview box and turns slowly there.
 function setShowcase(on) {
@@ -2207,7 +2531,12 @@ function buildCharCards() {
     b.innerHTML = '<b></b><small></small>';
     b.querySelector('b').textContent = c.name;
     b.querySelector('small').textContent = c.fun;
-    b.addEventListener('click', () => { click(); setOutfit({ char: k }); });
+    const id = 'char:' + k;
+    if (!owns(id)) { b.classList.add('locked'); b.dataset.price = String(priceOf(id)); }
+    b.addEventListener('click', () => {
+      if (!owns(id)) { click(); lobbyMsg('Locked. Buy it in the SHOP for ' + priceOf(id) + ' coins.'); return; }
+      click(); setOutfit({ char: k });
+    });
     box.appendChild(b);
   });
 }
@@ -2226,13 +2555,24 @@ function buildOptRow(boxId, items, key, swatch) {
     } else {
       b.textContent = label;
     }
-    b.addEventListener('click', () => { click(); setOutfit({ [key]: k }); });
+    b.addEventListener('click', () => {
+      const id = outfitId(key, k);
+      if (id && !owns(id)) { click(); lobbyMsg('Locked. Buy it in the SHOP for ' + priceOf(id) + ' coins.'); return; }
+      click(); setOutfit({ [key]: k });
+    });
     box.appendChild(b);
   });
 }
+// Marks the worn items and the locked ones (locked items show their price).
 function refreshOutfitPicks() {
   for (const box of document.querySelectorAll('[data-key]')) {
-    for (const b of box.children) b.classList.toggle('on', +b.dataset.k === playerOutfit[box.dataset.key]);
+    for (const b of box.children) {
+      b.classList.toggle('on', +b.dataset.k === playerOutfit[box.dataset.key]);
+      const id = outfitId(box.dataset.key, +b.dataset.k);
+      const locked = !!id && !owns(id);
+      b.classList.toggle('locked', locked);
+      if (locked) b.dataset.price = String(priceOf(id));
+    }
   }
 }
 function renderWeapons() {
@@ -2252,7 +2592,8 @@ function renderWeapons() {
 function renderStats() {
   const g = (k) => (+localStorage.getItem(k) || 0);
   $('stats').innerHTML = 'Best score: <b>' + g('arena-best') + '</b><br>Matches played: <b>' + g('arena-matches') +
-    '</b><br>Wins: <b>' + g('arena-wins') + '</b><br>Total kills: <b>' + g('arena-kills') + '</b>';
+    '</b><br>Wins: <b>' + g('arena-wins') + '</b><br>Total kills: <b>' + g('arena-kills') +
+    '</b><br>Coins in wallet: <b>' + wallet + '</b>';
 }
 function firstStart() {
   if (counting || state === 'playing') return;
@@ -2307,8 +2648,9 @@ function backToLobby() {
 }
 function refreshPicks() {
   refreshOutfitPicks();
-  [...$('skins').children].forEach((b, k) => b.classList.toggle('on', k === playerSkin));
+  [...$('skins').children].forEach((b, k) => { b.classList.toggle('on', k === playerSkin); b.classList.toggle('locked', !owns('col:' + k)); });
   for (const b of $('diffs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.d === diff);
+  renderWallet();
 }
 
 // ---------- boot and loop
@@ -2330,6 +2672,7 @@ function frame(now) {
   if (state === 'menu' || state === 'loading') menuCamera(now);
   else camPlace();
   const P = entities[0];
+  updateRoofs(dt);
   const focusX = state === 'menu' || state === 'loading' ? 0 : P.x;
   const focusZ = state === 'menu' || state === 'loading' ? 0 : P.z;
   sun.position.set(focusX + 35, 70, focusZ + 25);
@@ -2376,6 +2719,7 @@ function dbgStep(sec) {
   const n = Math.max(1, Math.round(sec * 30));
   for (let i = 0; i < n; i++) {
     if (state === 'playing') step(dt);
+    updateRoofs(dt);
     camUpdate();
     for (const e of entities) animateEntity(e, dt);
     fxUpdate(dt);
@@ -2440,6 +2784,37 @@ window.__arena = {
   firstAliveBot: () => { const b = entities.findIndex((e, i) => i > 0 && e.alive); return b; },
   lootTaken: (i) => !!(loots[i] && loots[i].taken),
   killBot: (i) => kill(entities[i], entities[0]),
+  money: () => ({ wallet, matchCoins, owned: [...ownedSet], gunPaint, skin: playerSkin, outfit: { ...playerOutfit }, cashLoots: loots.filter((l) => !l.taken && l.type === 'cash').length, gunHex: gunPaintMat.color.getHex() }),
+  addCoins: (n) => addCoins(n),
+  setWallet: (n) => { wallet = n; localStorage.setItem('arena-coins', String(n)); },
+  buy: (id) => { buyItem(id); return { wallet, owned: owns(id), equipped: isEquipped(id) }; },
+  owns: (id) => owns(id),
+  unlockAll: () => { Object.keys(ITEMS).forEach((id) => ownedSet.add(id)); saveWallet(); refreshPicks(); renderShop(); },
+  pickCash: () => { const P = entities[0]; const it = [...loots].reverse().find((l) => !l.taken && l.type === 'cash'); if (!it) return -1; it.x = P.x; it.z = P.z; it.obj.position.x = P.x; it.obj.position.z = P.z; return loots.indexOf(it); },
+  endRound: (kind, rank) => endMatch(kind, rank),
+  ids: () => Object.keys(ITEMS),
+  houses: () => houses.map((h) => ({ x: h.x, z: h.z, hw: h.hw, hd: h.hd, big: h.big, roofOpacity: +h.roofMat.opacity.toFixed(2), roofVisible: h.roof.visible })),
+  houseLoot: (i) => loots.filter((l) => !l.taken && insideHouse(houses[i], l.x, l.z)).length,
+  inHouse: () => houses.findIndex((h) => insideHouse(h, entities[0].x, entities[0].z)),
+  los: (ax, az, bx, bz) => los(ax, az, bx, bz),
+  place: (x, z) => { entities[0].x = x; entities[0].z = z; },
+  // walks the player straight at (x,z) for sec seconds, with walls stopping it
+  walkTo: (x, z, sec) => {
+    const P = entities[0], n = Math.max(1, Math.round(sec * 60)), dt = sec / n;
+    for (let i = 0; i < n; i++) {
+      const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz);
+      if (d < 0.05) break;
+      const st = Math.min(d, 5 * dt);
+      P.x += (dx / d) * st; P.z += (dz / d) * st;
+      resolve(P);
+    }
+    return { x: P.x, z: P.z };
+  },
+  botGoTo: (i, x, z) => { const e = entities[i]; e.goal = { x, z }; e.goalItem = null; e.goalAge = 0; },
+  // test only: the bot walks to the goal with its thinking paused (no fights), to check the walking and the doors
+  botWalkOnly: (i, x, z) => { const e = entities[i]; e.goal = { x, z }; e.goalItem = null; e.goalAge = 0; e.engage = null; e.cover = null; e.think = 1e9; },
+  botPlace: (i, x, z) => { entities[i].x = x; entities[i].z = z; },
+  botAt: (i) => { const e = entities[i]; return { x: e.x, z: e.z, house: houses.findIndex((h) => insideHouse(h, e.x, e.z)), goal: e.goal ? [e.goal.x.toFixed(1), e.goal.z.toFixed(1)] : null, engage: e.engage ? e.engage.name : null, cover: !!e.cover, healT: e.healT, goalAge: +e.goalAge.toFixed(1) }; },
   hurt: (i, dmg) => applyDamage(entities[i], dmg, entities[0]),
   camAt: (pos, at) => { dbg.cam = pos ? { pos, at } : null; },
   tap: (id) => { const el = $(id); if (el) el.click(); return !!el; },

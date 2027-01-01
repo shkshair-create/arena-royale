@@ -83,7 +83,7 @@ function watch(page, tag) {
 async function bootPage(opts = {}) {
   // a fresh device (no saved flags) gets its own isolated context; other pages share one profile
   let page;
-  if (opts.tutorial) {
+  if (opts.tutorial || opts.fresh) {
     const ctx = await (browser.createBrowserContext ? browser.createBrowserContext() : browser.createIncognitoBrowserContext());
     page = await ctx.newPage();
   } else page = await browser.newPage();
@@ -91,6 +91,7 @@ async function bootPage(opts = {}) {
   await page.setViewport(opts.viewport || { width: 1280, height: 720 });
   // the tutorial is shown once per device: skip it in the normal runs unless the run tests it
   if (!opts.tutorial) await page.evaluateOnNewDocument(() => localStorage.setItem('arena-tut', '1'));
+  // (a fresh device has no coins and only the starter items; opts.fresh gives it its own profile)
   await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
   return page;
@@ -349,6 +350,7 @@ try {
   await meta.reload({ waitUntil: 'domcontentloaded', timeout: 180000 });
   await meta.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
   await meta.bringToFront();
+  await ev(meta, () => window.__arena.unlockAll());   // the colour and character checks need the items unlocked (the shop checks the locks)
   await wait(800);
   check('difficulty defaults to Normal', (await stats(meta)).diff === 'normal');
   const lobbyFirst = await ev(meta, () => !document.getElementById('menu').classList.contains('hidden') && !document.getElementById('tab-lobby').classList.contains('hidden') && !!document.getElementById('play'));
@@ -694,8 +696,132 @@ try {
   check('the cards close after GOT IT', replayClosed && (await stats(tp)).state === 'menu');
   await tp.close();
 
+  // ---------- money: coins on kills and cash, round reward, wallet kept on reload, shop buys, locks
+  const mp = await bootPage({ tag: 'money', tutorial: false, fresh: true });
+  const mw0 = await ev(mp, () => window.__arena.money());
+  check('fresh device starts with an empty wallet and starter items only', mw0.wallet === 0, `wallet ${mw0.wallet}`);
+  const lockedChars = await ev(mp, () => document.querySelectorAll('#charcards .charc.locked').length);
+  check('locked characters show in Characters (4 of 6 on a new device)', lockedChars === 4, `locked ${lockedChars}`);
+  const lockedSw = await ev(mp, () => document.querySelectorAll('#skins .sw.locked').length);
+  check('locked colours show in the colour row (7 of 8)', lockedSw === 7, `locked ${lockedSw}`);
+  await ev(mp, () => document.querySelectorAll('#charcards .charc')[1].click());
+  const stillChar0 = (await ev(mp, () => window.__arena.money())).outfit.char === 0;
+  const lockMsg = await ev(mp, () => document.getElementById('lobbymsg').textContent);
+  check('clicking a locked character does not wear it and says why', stillChar0 && /Locked/.test(lockMsg), lockMsg);
+  await ev(mp, () => document.querySelectorAll('#skins .sw')[7].click());
+  check('clicking a locked colour keeps your colour', (await ev(mp, () => window.__arena.money())).skin === 0);
+  // a round: a bot falls (kill reward and a coin drop), the player picks the drop up, the round ends
+  await tap(mp, 'play');
+  await mp.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  await ev(mp, () => window.__arena.god(true));
+  await ev(mp, () => window.__arena.freeze(true));
+  await ev(mp, () => window.__arena.advance(0.2));
+  const r0 = await ev(mp, () => window.__arena.money());
+  await ev(mp, () => window.__arena.killBot(1));
+  const r1 = await ev(mp, () => window.__arena.money());
+  check('a kill pays 25 coins and the bot drops a coin pile', r1.matchCoins === 25 && r1.wallet - r0.wallet === 25 && r1.cashLoots >= 1,
+    `matchCoins ${r1.matchCoins}, wallet ${r0.wallet}->${r1.wallet}, piles ${r1.cashLoots}`);
+  await ev(mp, () => window.__arena.pickCash());
+  await ev(mp, () => window.__arena.advance(0.3));
+  const r2 = await ev(mp, () => window.__arena.money());
+  check('walking onto the bot coin pile adds 20 coins', r2.matchCoins === 45 && r2.wallet === 45, `matchCoins ${r2.matchCoins}, wallet ${r2.wallet}`);
+  await ev(mp, () => window.__arena.endRound('win'));
+  await wait(200);
+  const endCoins = await ev(mp, () => document.getElementById('endcoins').textContent);
+  const r3 = await ev(mp, () => window.__arena.money());
+  check('winning pays 150 more and the summary shows coins earned', r3.wallet === 195 && /Coins earned 195/.test(endCoins), endCoins);
+  await mp.screenshot({ path: path.join(outDir, '24-round-summary.png') });
+  await mp.reload({ waitUntil: 'domcontentloaded' });
+  await mp.waitForFunction(() => window.__arena && window.__arena.state === 'menu', { timeout: 300000, polling: 500 });
+  await wait(300);
+  const saved = await ev(mp, () => ({ ls: localStorage.getItem('arena-coins'), wallet: window.__arena.money().wallet, coinv: document.getElementById('walletlobby').textContent }));
+  check('wallet is saved and still there after reload', saved.ls === '195' && saved.wallet === 195 && /195/.test(saved.coinv), JSON.stringify(saved));
+  // shop: a price that is too high is refused, an affordable one is bought and worn
+  await tap(mp, 'tb-shop');
+  await wait(200);
+  const shopRows = await ev(mp, () => document.querySelectorAll('#shoplist .shoprow').length);
+  check('SHOP tab lists the items', shopRows >= 20, `rows ${shopRows}`);
+  const bought = await ev(mp, () => {
+    const row = [...document.querySelectorAll('#shoplist .shoprow')].find((r) => /Skate Girl/.test(r.textContent) && r.querySelector('button'));
+    if (!row) return 'no row';
+    row.querySelector('button').click();
+    return 'clicked';
+  });
+  await wait(200);
+  const afterBuy = await ev(mp, () => window.__arena.money());
+  check('buying a character with coins saves it and wears it', bought === 'clicked' && afterBuy.owned.includes('char:4') && afterBuy.outfit.char === 4 && afterBuy.wallet === 75,
+    `owned ${afterBuy.owned.join(',')}, wallet ${afterBuy.wallet}`);
+  await ev(mp, () => {
+    const row = [...document.querySelectorAll('#shoplist .shoprow')].find((r) => /Helmet/.test(r.textContent));
+    row.querySelector('button').click();
+  });
+  await wait(200);
+  const refused = await ev(mp, () => window.__arena.money());
+  const refuseMsg = await ev(mp, () => document.getElementById('lobbymsg').textContent);
+  check('too expensive: refused, coins kept, says how many are missing', !refused.owned.includes('hat:3') && refused.wallet === 75 && /Not enough/.test(refuseMsg), refuseMsg);
+  await mp.screenshot({ path: path.join(outDir, '25-shop.png') });
+  // Dress: the helmet is still locked in the Dress tab
+  await tap(mp, 'tb-dress');
+  await wait(200);
+  await ev(mp, () => document.querySelector('#hats button[data-k="3"]').click());
+  const hatStill = (await ev(mp, () => window.__arena.money())).outfit.hat;
+  check('locked hat in Dress does not change the hat', hatStill === 0, `hat ${hatStill}`);
+  // gun colour: buy it with enough coins, the player's gun takes the colour
+  await ev(mp, () => window.__arena.setWallet(1000));
+  const gun = await ev(mp, () => window.__arena.buy('gun:gold'));
+  const mg = await ev(mp, () => window.__arena.money());
+  check('weapon colour bought and worn on the player gun', gun.owned && mg.gunPaint === 'gold' && mg.gunHex === 0xffc53d, `gunHex ${mg.gunHex}`);
+  await mp.close();
+
+  // ---------- houses: walls stop you and bullets, the door lets you in, the roof fades inside, loot inside, bots use the door
+  const hp = await bootPage({ tag: 'houses', tutorial: false });
+  await tap(hp, 'play');
+  await hp.waitForFunction(() => window.__arena.state === 'playing', { timeout: 30000 });
+  await ev(hp, () => window.__arena.god(true));
+  await ev(hp, () => window.__arena.freeze(true));
+  await ev(hp, () => window.__arena.advance(0.2));
+  const hs = await ev(hp, () => window.__arena.houses());
+  check('six houses on the island (four small, two big)', hs.length === 6 && hs.filter((h) => h.big).length === 2, `houses ${hs.length}`);
+  const lootIn = await ev(hp, () => window.__arena.houses().map((_, i) => window.__arena.houseLoot(i)));
+  check('every house has loot inside', lootIn.every((n) => n >= 2), `loot per house ${lootIn.join(',')}`);
+  const hH = hs[0];
+  // from behind the back wall a straight walk does not get inside, and the wall blocks a shot
+  await ev(hp, (h) => window.__arena.place(h.x, h.z - h.hd - 2.5), hH);
+  const behind = await ev(hp, (h) => window.__arena.walkTo(h.x, h.z, 3), hH);
+  const stillOut = await ev(hp, () => window.__arena.inHouse());
+  check('a back wall stops you (no walking through walls)', stillOut === -1 && behind.z < hH.z - hH.hd, `at ${behind.x.toFixed(1)},${behind.z.toFixed(1)} house ${stillOut}`);
+  const shotBlocked = await ev(hp, (h) => !window.__arena.los(h.x, h.z - h.hd - 3, h.x, h.z), hH);
+  check('walls block the line of fire', shotBlocked);
+  // from in front of the door the walk goes through the door gap
+  await ev(hp, (h) => window.__arena.place(h.x, h.z + h.hd + 1.6), hH);
+  await ev(hp, (h) => window.__arena.walkTo(h.x, h.z, 4), hH);
+  const inHouse0 = await ev(hp, () => window.__arena.inHouse());
+  await ev(hp, () => window.__arena.advance(0.6));
+  const roofIn = await ev(hp, () => window.__arena.houses()[0]);
+  check('the door lets you in and the roof fades while you are inside', inHouse0 === 0 && roofIn.roofOpacity < 0.3 && roofIn.roofVisible, `house ${inHouse0}, roof ${roofIn.roofOpacity}`);
+  await hp.screenshot({ path: path.join(outDir, '26-inside-house.png') });
+  // walk back out: the roof comes back
+  await ev(hp, (h) => window.__arena.walkTo(h.x, h.z + h.hd + 2.5, 3), hH);
+  await ev(hp, () => window.__arena.advance(0.8));
+  const roofOut = await ev(hp, () => window.__arena.houses()[0]);
+  check('outside again: the roof is back', (await ev(hp, () => window.__arena.inHouse())) === -1 && roofOut.roofOpacity > 0.9, `roof ${roofOut.roofOpacity}`);
+  // a bot sent to a house goes through the door (the player is behind the back wall, out of its sight)
+  const bi = await ev(hp, () => window.__arena.firstAliveBot());
+  await ev(hp, (h) => window.__arena.place(h.x, h.z - h.hd - 4), hH);
+  await ev(hp, (h, a) => window.__arena.botPlace(a, h.x, h.z + h.hd + 6), hH, bi);
+  await ev(hp, (h, a) => window.__arena.botWalkOnly(a, h.x, h.z), hH, bi);
+  let botIn = false;
+  for (let k = 0; k < 14 && !botIn; k++) {
+    await ev(hp, () => window.__arena.advance(1));
+    botIn = (await ev(hp, (a) => window.__arena.botAt(a).house, bi)) === 0;
+  }
+  check('a bot walks in through the door', botIn, `bot ${bi}`);
+  await hp.close();
+
   // ---------- characters and dress: pick, reload keeps it, the match player wears it, bots differ
   const dp = await bootPage({ tag: 'dress', tutorial: false });
+  // the items are locked on a new device: buy them (the shop does this on a click; the hook buys the same way)
+  await ev(dp, () => { window.__arena.setWallet(5000); ['char:4', 'hat:3', 'hat:2', 'bag:1', 'shades:1'].forEach((id) => window.__arena.buy(id)); });
   await tap(dp, 'tb-chars');
   await wait(200);
   await ev(dp, () => document.querySelectorAll('#charcards .charc')[4].click());

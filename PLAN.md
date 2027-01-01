@@ -83,9 +83,28 @@ anything noncommercial, and anything under AGPL.
 - Art for these buttons: `docs/assets/hud/*.jpg`, cropped from the reference picture the project owner
   supplied (see Credits).
 
+## Phase 5 - coins, shop, houses (this release)
+- Free in-game coins only (no real money). Earned by: a pile of coin on the map (10, lots of them),
+  the coin pile a bot drops when it is eliminated (20), 25 per kill, and at the end of a round
+  (win 150; lose in top 3 60, top 10 25, else 10; time-up 40). Shown as a gold pill in the match and
+  "Coins" in the lobby. Kept on the device (`arena-coins`).
+- SHOP tab: characters, hats, accessories (backpack, shades), colours and weapon colours.
+  Starter items are free. Owned items are saved (`arena-owned`). Locked items show their price and a lock.
+  Dress and Characters only wear what you own; a locked pick says how many coins it costs.
+  Round summary shows the coins earned and the wallet.
+- Houses: six houses on the island (four small, two big), walls, a door and windows, a furnished room
+  with loot inside (two or four items each). Walls block you, bots and bullets. The roof fades when you
+  are inside. Bots can walk in through the door. Walls are merged into one mesh per colour to keep frames up.
+  Interior furniture is built from boxes in the same flat style (no new files).
+- Gold and red on the tabs, cards and summary; the HUD keeps the gold look from Phase 4.
+- QA: `node tools/qa.mjs` runs 134 headless checks (money, shop, houses, lobby and HUD sizes, rotate prompt).
+  Headless only: no real-phone touch test and no frame-rate test.
+
 ## Not done yet
+- Title screen with logo text and a loading bar; reactive crosshair; red low-health vignette (planned).
+- Lobby FULL SCREEN button sits at the bottom edge at 844x390 (lobby scrolls; tighten the spacing).
 - Real phone touch feel and frame rate: checked in headless QA only.
-- Map: enterable buildings with loot, a bigger zone or a river and bridge.
+- Map: a bigger zone or a river and bridge.
 - A drivable jeep.
 - Footstep and gunshot audio beyond the current set.
 

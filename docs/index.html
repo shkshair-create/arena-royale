@@ -173,6 +173,19 @@
   #pvbox.hidden{display:none}
   #pv{display:block;width:100%;height:100%}
   .note{font-size:12px;opacity:.75;text-align:center;margin:10px 0 0}
+  .coin{display:inline-block;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3b0,#ffc53d 55%,#b7791f);border:1px solid #7a4e0e;vertical-align:-1px;margin-right:4px}
+  .wallet{font-size:15px;font-weight:800;color:#ffc53d;margin:0 0 4px;text-align:center}
+  #lobbymsg{min-height:18px;font-size:13px;font-weight:700;color:#ff6b6b;text-align:center;margin:0 0 6px}
+  .opts button.locked,.charc.locked,.sw.locked{opacity:.6}
+  .opts button.locked::after,.charc.locked::after{content:" (" attr(data-price) " coins)";color:#ffc53d;font-weight:700}
+  .shopcat{font-size:13px;color:#ffc53d;margin:12px 0 4px;letter-spacing:1px}
+  .shoprow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin:4px 0;border-radius:10px;background:#1c2736;font-size:13px}
+  .shoprow b{display:block;font-size:14px}
+  .shoprow small{opacity:.8}
+  .shoprow.locked{box-shadow:inset 3px 0 0 #e0413a}
+  .buy{border:0;border-radius:9px;background:#ffc53d;color:#1b1204;font-weight:800;font-size:13px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+  .buy.on{background:#3a4a5c;color:#ffc53d}
+  .buy:disabled{cursor:default}
   #bestmenu{font-size:13px;color:#ffc53d;margin:8px 0 0;font-weight:700}
   #stance{color:#9fe870}
   #hitm{position:absolute;left:50%;top:50%;width:0;height:0;display:none}
@@ -233,7 +246,7 @@
 <div id="hud" class="hidden">
   <div id="zonet">Zone</div>
   <div class="tl">
-    <div><span class="pill" id="alive">20 alive</span><span class="pill" id="kills">Kills 0</span></div>
+    <div><span class="pill" id="alive">20 alive</span><span class="pill" id="kills">Kills 0</span><span class="pill" id="coinp" title="Coins"><i class="coin"></i><span id="coinv">0</span></span></div>
     <div id="diffp"></div>
     <div id="stance"></div>
   </div>
@@ -293,11 +306,14 @@
       <button id="tb-lobby" data-t="lobby" class="on">LOBBY</button>
       <button id="tb-chars" data-t="chars">CHARACTERS</button>
       <button id="tb-dress" data-t="dress">DRESS</button>
+      <button id="tb-shop" data-t="shop">SHOP</button>
       <button id="tb-weapons" data-t="weapons">WEAPONS</button>
       <button id="tb-settings" data-t="settings">SETTINGS</button>
       <button id="tb-stats" data-t="stats">STATS</button>
       <button id="tb-how" data-t="how">HOW TO PLAY</button>
     </nav>
+    <p class="wallet" id="walletlobby"></p>
+    <p id="lobbymsg"></p>
     <div class="tabp" id="tab-lobby">
       <div class="pick"><span>Your name</span><input id="pname" maxlength="12" placeholder="Your name" autocomplete="off"></div>
       <div class="pick"><span>Bot difficulty</span><div id="diffs"><button data-d="easy">Easy</button><button data-d="normal">Normal</button><button data-d="hard">Hard</button></div></div>
@@ -320,6 +336,11 @@
       <div class="pick"><span>Backpack colour</span><div class="opts cols" id="bagcs"></div></div>
       <div class="pick"><span>Shades</span><div class="opts" id="shades"></div></div>
       <div class="acts"><button id="rdress">Random</button><button id="zdress">Reset</button></div>
+    </div>
+    <div class="tabp hidden" id="tab-shop">
+      <p class="wallet" id="walletshop"></p>
+      <div id="shoplist"></div>
+      <p class="note">Coins come from kills, cash on the map and finishing a round. Free in-game money only.</p>
     </div>
     <div class="tabp hidden" id="tab-weapons"><div id="wlist"></div></div>
     <div class="tabp hidden" id="tab-settings">
@@ -371,6 +392,7 @@
     <p class="sub" id="endsub"></p>
     <p class="sub" id="endsum"></p>
     <p class="sub" id="endscore"></p>
+    <p class="sub" id="endcoins"></p>
     <button class="btn" id="again">PLAY AGAIN</button>
     <button class="btn alt" id="lobbybtn">BACK TO LOBBY</button>
   </div>
